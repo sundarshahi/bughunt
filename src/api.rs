@@ -614,21 +614,27 @@ pub fn parse_junit(xml: &str) -> Result<Vec<Case>> {
         let event = reader.read_event().map_err(|e| e.to_string())?;
         let empty = matches!(event, Event::Empty(_));
         match event {
-            Event::Start(e) | Event::Empty(e) if e.name().as_ref() == b"testcase" => {
+            Event::Start(e) | Event::Empty(e) if e.name().as_ref() == "testcase" => {
                 let mut name = String::new();
                 for attr in e.attributes().flatten() {
-                    if attr.key.as_ref() == b"name" {
-                        name = attr.unescape_value().map_err(|e| e.to_string())?.into_owned();
+                    if attr.key.as_ref() == "name" {
+                        name = attr
+                            .normalized_value(quick_xml::XmlVersion::Implicit1_0)
+                            .map_err(|e| e.to_string())?
+                            .into_owned();
                     }
                 }
                 cases.push(Case { name, failures: Vec::new(), errors: Vec::new() });
             }
-            Event::Start(e) | Event::Empty(e) if matches!(e.name().as_ref(), b"failure" | b"error") => {
-                let is_error = e.name().as_ref() == b"error";
+            Event::Start(e) | Event::Empty(e) if matches!(e.name().as_ref(), "failure" | "error") => {
+                let is_error = e.name().as_ref() == "error";
                 // A self-closing element has only its message. It is still not a pass.
                 let mut said = String::new();
-                for attr in e.attributes().flatten().filter(|a| a.key.as_ref() == b"message") {
-                    said = attr.unescape_value().map_err(|e| e.to_string())?.into_owned();
+                for attr in e.attributes().flatten().filter(|a| a.key.as_ref() == "message") {
+                    said = attr
+                        .normalized_value(quick_xml::XmlVersion::Implicit1_0)
+                        .map_err(|e| e.to_string())?
+                        .into_owned();
                 }
                 if let Some(case) = cases.last_mut() {
                     let list = if is_error { &mut case.errors } else { &mut case.failures };
@@ -636,10 +642,10 @@ pub fn parse_junit(xml: &str) -> Result<Vec<Case>> {
                 }
                 inside = (!empty).then_some(is_error);
             }
-            Event::End(e) if matches!(e.name().as_ref(), b"failure" | b"error") => inside = None,
+            Event::End(e) if matches!(e.name().as_ref(), "failure" | "error") => inside = None,
             Event::Text(t) => {
                 if let (Some(is_error), Some(case)) = (inside, cases.last_mut()) {
-                    let text = t.unescape().map_err(|e| e.to_string())?;
+                    let text = t.xml10_content();
                     let list = if is_error { &mut case.errors } else { &mut case.failures };
                     if let Some(last) = list.last_mut() {
                         last.push_str(&text);
@@ -650,7 +656,16 @@ pub fn parse_junit(xml: &str) -> Result<Vec<Case>> {
                 if let (Some(is_error), Some(case)) = (inside, cases.last_mut()) {
                     let list = if is_error { &mut case.errors } else { &mut case.failures };
                     if let Some(last) = list.last_mut() {
-                        last.push_str(&String::from_utf8_lossy(&t));
+                        last.push_str(&t.xml10_content());
+                    }
+                }
+            }
+            // `&lt;`, `&#60;` and the like arrive as events of their own.
+            Event::GeneralRef(r) => {
+                if let (Some(is_error), Some(case)) = (inside, cases.last_mut()) {
+                    let list = if is_error { &mut case.errors } else { &mut case.failures };
+                    if let Some(last) = list.last_mut() {
+                        last.push_str(&entity(&r));
                     }
                 }
             }
@@ -658,6 +673,22 @@ pub fn parse_junit(xml: &str) -> Result<Vec<Case>> {
             _ => {}
         }
     }
+}
+
+/// The text an XML entity reference stands for. One it does not know is kept as written.
+fn entity(name: &str) -> String {
+    let known = match name {
+        "lt" => Some('<'),
+        "gt" => Some('>'),
+        "amp" => Some('&'),
+        "quot" => Some('"'),
+        "apos" => Some('\''),
+        _ => match name.strip_prefix("#x").or(name.strip_prefix("#X")) {
+            Some(hex) => u32::from_str_radix(hex, 16).ok().and_then(char::from_u32),
+            None => name.strip_prefix('#').and_then(|dec| dec.parse().ok()).and_then(char::from_u32),
+        },
+    };
+    known.map(String::from).unwrap_or_else(|| format!("&{name};"))
 }
 
 #[derive(Default)]
@@ -961,6 +992,13 @@ mod tests {
         let r = routes_to_openapi(odd, &["GET"], "/api/", &skip, &public);
         let paths: Vec<_> = r.doc["paths"].as_object().unwrap().keys().cloned().collect();
         assert_eq!((paths, r.ops, r.odd), (vec!["/api/v1/files/{id}.{ext}".to_string()], 1, 3));
+    }
+
+    #[test]
+    fn escaped_text_in_a_report_reads_as_it_was_written() {
+        let xml = "<testsuites><testcase name=\"GET /a\"><failure>a &lt;b&gt; &amp; &#60;c&#x3E; &quot;d&apos; &nope; &#xZZ;</failure></testcase></testsuites>";
+        let cases = parse_junit(xml).unwrap();
+        assert_eq!(cases[0].failures[0], "a <b> & <c> \"d' &nope; &#xZZ;");
     }
 
     #[test]

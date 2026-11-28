@@ -2,7 +2,7 @@
 name = "bughunt"
 version = "0.3.0"
 edition = "2021"
-rust-version = "1.85"
+rust-version = "1.86"
 description = "Find bugs in any product three ways: read the code, attack the running API, fuzz the parsers. One binary, text, JSON or SARIF."
 license = "MIT OR Apache-2.0"
 repository = "https://github.com/sundarshahi/bughunt"
@@ -14,12 +14,12 @@ exclude = ["/.github", "/docs", "/site"]
 
 [dependencies]
 clap = { version = "4", features = ["derive", "env"] }
-quick-xml = "0.37"
+quick-xml = "0.42"
 regex = "1"
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 sha2 = "0.10"
-toml = "0.8"
+toml = "1.2"
 
 [profile.release]
 lto = true
