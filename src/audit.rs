@@ -1,0 +1,93 @@
+//! `bughunt audit`: every layer that can run on a repo, as one report.
+
+use crate::finding::Report;
+use crate::{api, fuzz, scan, tools, Ctx, Result};
+use std::path::PathBuf;
+
+#[derive(clap::Args)]
+pub struct Args {
+    /// The repo to audit
+    pub repo: PathBuf,
+    /// Read a clean export of this branch or commit instead of the working files
+    #[arg(long = "ref", value_name = "REF")]
+    pub git_ref: Option<String>,
+    /// Findings already reviewed: only new ones are reported
+    #[arg(long, value_name = "FILE")]
+    pub baseline: Option<PathBuf>,
+    /// Scanner processes to run at once
+    #[arg(long, default_value_t = 3)]
+    pub jobs: u32,
+    /// Seconds per fuzz target (default 60, or `fuzz.seconds` in bughunt.toml)
+    #[arg(long)]
+    pub seconds: Option<u64>,
+    /// Leave a layer out: scan, fuzz
+    #[arg(long, value_delimiter = ',', value_name = "LAYER")]
+    pub skip: Vec<String>,
+    /// Also attack the API running at this address (needs --spec or --rails-routes)
+    #[arg(long)]
+    pub url: Option<String>,
+    /// OpenAPI file that describes the API
+    #[arg(long, value_name = "FILE", requires = "url")]
+    pub spec: Option<PathBuf>,
+    /// Output of `bin/rails routes`, turned into a minimal description
+    #[arg(long, value_name = "FILE", requires = "url")]
+    pub rails_routes: Option<PathBuf>,
+    /// File holding a test user's login token (or set BUGHUNT_TOKEN)
+    #[arg(long, value_name = "FILE", requires = "url")]
+    pub token_file: Option<PathBuf>,
+    /// Allow one API host that is not this machine: a test environment you own, never production
+    #[arg(long, value_name = "HOST", requires = "url")]
+    pub allow_host: Option<String>,
+}
+
+pub fn run(a: &Args, ctx: &Ctx) -> Result<Report> {
+    let repo = a.repo.canonicalize().ok().filter(|p| p.is_dir());
+    let repo = repo.ok_or_else(|| format!("{} is not a directory", a.repo.display()))?;
+    for layer in &a.skip {
+        if !["scan", "fuzz"].contains(&layer.as_str()) {
+            return Err(format!("--skip {layer}: choose from scan, fuzz"));
+        }
+    }
+    let skipped = |layer: &str| a.skip.iter().any(|s| s == layer);
+    let name = tools::dir_name(&repo);
+    let mut report = Report::new("audit", name.clone(), ctx.out_dir.join(&name).display().to_string());
+
+    if !skipped("scan") {
+        let args = scan::Args {
+            repo: repo.clone(),
+            git_ref: a.git_ref.clone(),
+            jobs: a.jobs,
+            all: false,
+            broad: false,
+            baseline: a.baseline.clone(),
+            update_baseline: false,
+        };
+        layer(&mut report, "scan", "Read the code", scan::run(&args, ctx));
+    }
+    if !skipped("fuzz") {
+        let args = fuzz::Args { repo: repo.clone(), seconds: a.seconds, only: Vec::new() };
+        layer(&mut report, "fuzz", "Fuzz", fuzz::run(&args, ctx));
+    }
+    if let Some(url) = &a.url {
+        let args = api::Args {
+            url: url.clone(),
+            spec: a.spec.clone(),
+            rails_routes: a.rails_routes.clone(),
+            token_file: a.token_file.clone(),
+            examples: 8,
+            write: false,
+            allow_host: a.allow_host.clone(),
+            extra: Vec::new(),
+        };
+        layer(&mut report, "api", "Attack the API", api::run(&args, ctx));
+    }
+    Ok(report)
+}
+
+/// A layer that cannot run is written into the report as such; the others still run.
+fn layer(report: &mut Report, key: &'static str, title: &str, result: Result<Report>) {
+    match result {
+        Ok(done) => report.absorb(done),
+        Err(why) => report.could_not_run(key, title, why),
+    }
+}

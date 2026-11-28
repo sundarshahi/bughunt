@@ -40,6 +40,33 @@ pub struct Api {
 pub struct Fuzz {
     /// Seconds per target.
     pub seconds: Option<u64>,
+    /// Patterns for paths never searched for targets: vendored code, examples.
+    pub ignore_paths: Vec<String>,
+    /// Extra compiler arguments for C and C++ targets: the project's sources, include folders, libraries.
+    pub c_flags: Vec<String>,
+    /// The project's compiled classes and jars, for Java targets.
+    pub java_classpath: Vec<String>,
+    /// Targets bughunt cannot find by itself: `[[fuzz.target]]`.
+    #[serde(rename = "target")]
+    pub targets: Vec<FuzzTarget>,
+}
+
+/// One fuzz target given as its own command, for a fuzzer or a layout bughunt does not know.
+#[derive(Deserialize, Debug, Clone)]
+#[serde(deny_unknown_fields)]
+pub struct FuzzTarget {
+    pub name: String,
+    /// Run first, when the target has to be compiled.
+    #[serde(default)]
+    pub build: Vec<String>,
+    /// The command. `{seconds}`, `{corpus}` and `{artifacts}` are filled in.
+    pub run: Vec<String>,
+    /// How the result is read: `libfuzzer`, `afl`, or `exit` (default: the exit status).
+    #[serde(default)]
+    pub engine: Option<String>,
+    /// Environment variables for the command.
+    #[serde(default)]
+    pub env: std::collections::BTreeMap<String, String>,
 }
 
 /// The named file, or `bughunt.toml` in `dir` when there is one.
@@ -77,6 +104,10 @@ mod tests {
         let err = toml::from_str::<Config>("[scan]\nignore_rule = ['x']").unwrap_err();
         assert!(err.message().contains("ignore_rule"), "{}", err.message());
         assert!(toml::from_str::<Config>("[scan]\nignore_rules = ['x']\n[fuzz]\nseconds = 30").is_ok());
+        let own = "[[fuzz.target]]\nname = 'decode'\nrun = ['sh', 'fuzz/decode.sh', '{seconds}']\nengine = 'exit'";
+        let cfg = toml::from_str::<Config>(own).unwrap();
+        assert_eq!((cfg.fuzz.targets[0].name.as_str(), cfg.fuzz.targets[0].run.len()), ("decode", 3));
+        assert!(toml::from_str::<Config>("[[fuzz.target]]\nname = 'x'").is_err(), "a target needs a command");
     }
 
     #[test]
