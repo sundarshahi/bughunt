@@ -1,5 +1,6 @@
-use bughunt::{ai, api, audit, deps, doctor, fuzz, infra, lab, output, scan, secrets, tools, web, Ctx, Format};
-use clap::{Parser, Subcommand};
+use bughunt::finding::Report;
+use bughunt::{ai, api, audit, deps, doctor, fuzz, infra, lab, output, scan, secrets, tools, tui, web, Ctx, Format};
+use clap::{CommandFactory, Parser, Subcommand};
 use std::path::PathBuf;
 use std::process::ExitCode;
 
@@ -8,11 +9,11 @@ use std::process::ExitCode;
     name = "bughunt",
     version,
     about = "Find bugs in any product three ways: read the code, attack the running API, fuzz the parsers",
-    after_help = "Exit status: 0 nothing found, 1 findings, 2 could not run (in whole or in part)."
+    after_help = "Run bughunt with no command in a terminal to choose what to check.\n\nExit status: 0 nothing found, 1 findings, 2 could not run (in whole or in part)."
 )]
 struct Cli {
     #[command(subcommand)]
-    cmd: Cmd,
+    cmd: Option<Cmd>,
     /// How the report is written
     #[arg(long, global = true, value_enum, default_value_t = Format::Text)]
     format: Format,
@@ -29,6 +30,9 @@ struct Cli {
     /// that this run did not find is listed as fixed
     #[arg(long, global = true, value_name = "REPORT.json")]
     compare: Option<PathBuf>,
+    /// No live screens: print the report as it is, even in a terminal
+    #[arg(long, global = true)]
+    plain: bool,
 }
 
 #[derive(Subcommand)]
@@ -58,15 +62,42 @@ enum Cmd {
     Probe(ai::ProbeArgs),
     /// Run the repo's own fuzz targets (Rust, Go, Python, JavaScript, Ruby, Java, C/C++, PHP)
     Fuzz(fuzz::Args),
+    /// Browse a saved JSON report in the terminal: the summary, every finding, its evidence and fix
+    View(tui::ViewArgs),
 }
 
 fn main() -> ExitCode {
-    let cli = Cli::parse();
     tools::extend_path();
     let token = std::env::var(bughunt::TOKEN_ENV).ok();
     std::env::remove_var(bughunt::TOKEN_ENV);
-    let ctx = Ctx { out_dir: cli.out_dir.unwrap_or_else(tools::default_out_dir), config: cli.config, token };
-    let report = match cli.cmd {
+    run(Cli::parse(), token, command_line())
+}
+
+fn run(cli: Cli, token: Option<String>, line: String) -> ExitCode {
+    let screens = cli.format == Format::Text && cli.output.is_none() && tui::available(cli.plain);
+    let ctx =
+        Ctx { out_dir: cli.out_dir.clone().unwrap_or_else(tools::default_out_dir), config: cli.config.clone(), token };
+    let cmd = match cli.cmd {
+        Some(cmd) => cmd,
+        None if screens => match tui::start(&ctx.out_dir) {
+            Ok(tui::Choice::Run(args)) => {
+                let line = args.join(" ");
+                return run(Cli::parse_from(args), ctx.token, line);
+            }
+            Ok(tui::Choice::Open(report)) => Cmd::View(tui::ViewArgs { report }),
+            Ok(tui::Choice::Quit) => return ExitCode::SUCCESS,
+            Err(e) => {
+                eprintln!("bughunt: {e}");
+                return ExitCode::from(2);
+            }
+        },
+        None => {
+            let _ = Cli::command().print_help();
+            return ExitCode::from(2);
+        }
+    };
+    let live = screens && matches!(cmd, Cmd::Audit(_) | Cmd::Lab(_));
+    let job: tui::Job = match cmd {
         Cmd::Probe(p) => {
             // Its answer goes back to the agent as plain text, not as a report.
             return match ai::probe(&p) {
@@ -80,40 +111,48 @@ fn main() -> ExitCode {
                 }
             };
         }
-        Cmd::Ai(a) => ai::run(&a, &ctx),
         Cmd::Doctor => {
             doctor::run();
             return ExitCode::SUCCESS;
         }
-        Cmd::Lab(a) => lab::run(&a, &ctx),
-        Cmd::Audit(a) => audit::run(&a, &ctx),
-        Cmd::Scan(a) => scan::run(&a, &ctx),
-        Cmd::Deps(a) => deps::run(&a, &ctx),
-        Cmd::Secrets(a) => secrets::run(&a, &ctx),
-        Cmd::Infra(a) => infra::run(&a, &ctx),
-        Cmd::Api(a) => api::run(&a, &ctx),
-        Cmd::Web(a) => web::run(&a, &ctx),
-        Cmd::Fuzz(a) => fuzz::run(&a, &ctx),
+        Cmd::View(v) => {
+            let shown = if screens {
+                tui::view(&v.report)
+            } else {
+                Err("view needs a terminal; for a file, use --format markdown or html when you run the check".into())
+            };
+            return match shown {
+                Ok(()) => ExitCode::SUCCESS,
+                Err(e) => {
+                    eprintln!("bughunt: {e}");
+                    ExitCode::from(2)
+                }
+            };
+        }
+        Cmd::Ai(a) => Box::new(move || ai::run(&a, &ctx)),
+        Cmd::Lab(a) => Box::new(move || lab::run(&a, &ctx)),
+        Cmd::Audit(a) => Box::new(move || audit::run(&a, &ctx)),
+        Cmd::Scan(a) => Box::new(move || scan::run(&a, &ctx)),
+        Cmd::Deps(a) => Box::new(move || deps::run(&a, &ctx)),
+        Cmd::Secrets(a) => Box::new(move || secrets::run(&a, &ctx)),
+        Cmd::Infra(a) => Box::new(move || infra::run(&a, &ctx)),
+        Cmd::Api(a) => Box::new(move || api::run(&a, &ctx)),
+        Cmd::Web(a) => Box::new(move || web::run(&a, &ctx)),
+        Cmd::Fuzz(a) => Box::new(move || fuzz::run(&a, &ctx)),
     };
-    let mut report = match report {
+    let compare = cli.compare.clone();
+    let job: tui::Job = Box::new(move || job().and_then(|r| compared(r, compare.as_deref())));
+    let report = if live { tui::live(job, line) } else { job() };
+    let report = match report {
         Ok(r) => r,
         Err(e) => {
             eprintln!("bughunt: {e}");
             return ExitCode::from(2);
         }
     };
-    if let Some(earlier) = &cli.compare {
-        let text = match std::fs::read_to_string(earlier) {
-            Ok(t) => t,
-            Err(e) => {
-                eprintln!("bughunt: could not read {}: {e}", earlier.display());
-                return ExitCode::from(2);
-            }
-        };
-        if let Err(e) = report.compare(&text, earlier.display().to_string()) {
-            eprintln!("bughunt: {e}");
-            return ExitCode::from(2);
-        }
+    if live {
+        print!("{}", tui::farewell(&report));
+        return ExitCode::from(report.status());
     }
     let text = output::render(&report, cli.format);
     match &cli.output {
@@ -130,15 +169,37 @@ fn main() -> ExitCode {
             eprintln!("{} findings; report written to {}", report.findings.len(), path.display());
         }
     }
-    if let Some(code) = report.exit {
-        ExitCode::from(code)
-    } else if !report.findings.is_empty() {
-        ExitCode::from(1)
-    } else if report.incomplete() {
+    if report.exit.is_none() && report.findings.is_empty() && report.incomplete() {
         // A layer that did not run found nothing, which is not the same as nothing being there.
         eprintln!("bughunt: part of this did not run; see the report");
-        ExitCode::from(2)
+    }
+    ExitCode::from(report.status())
+}
+
+/// A retest: marks the findings against an earlier JSON report.
+fn compared(mut report: Report, earlier: Option<&std::path::Path>) -> bughunt::Result<Report> {
+    if let Some(path) = earlier {
+        let text = std::fs::read_to_string(path).map_err(|e| format!("could not read {}: {e}", path.display()))?;
+        report.compare(&text, path.display().to_string())?;
+    }
+    Ok(report)
+}
+
+/// The command as the person typed it, to show and to suggest again.
+fn command_line() -> String {
+    let words: Vec<String> = std::env::args()
+        .skip(1)
+        .map(|w| {
+            if w.is_empty() || w.contains(|c: char| !c.is_ascii_alphanumeric() && !"-_./=:@,".contains(c)) {
+                format!("'{}'", w.replace('\'', "'\\''"))
+            } else {
+                w
+            }
+        })
+        .collect();
+    if words.is_empty() {
+        "bughunt".into()
     } else {
-        ExitCode::SUCCESS
+        format!("bughunt {}", words.join(" "))
     }
 }

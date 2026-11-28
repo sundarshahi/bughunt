@@ -1,0 +1,124 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>In a terminal — bughunt</title>
+<meta name="description" content="Run bughunt with no command to choose what to check, watch a run as it happens, and browse every finding with its evidence and fix.">
+<link rel="canonical" href="https://sundarshahi.github.io/bughunt/terminal.html">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<meta name="theme-color" content="#1f6f78">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="bughunt">
+<meta property="og:title" content="In a terminal — bughunt">
+<meta property="og:description" content="Run bughunt with no command to choose what to check, watch a run as it happens, and browse every finding with its evidence and fix.">
+<meta property="og:url" content="https://sundarshahi.github.io/bughunt/terminal.html">
+<meta name="twitter:card" content="summary">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="wrap"><a class="brand" href="./"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="14" cy="14" r="9" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="14" cy="14" r="3" fill="currentColor"/><path d="M21 21l8 8" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/></svg>bughunt</a><nav aria-label="Main"><a href="install.html">Install</a><a href="layers.html">Layers</a><a href="lab.html">Lab</a><a href="ai.html">AI</a><a href="reports.html">Reports</a><a href="ci.html">Use in CI</a><a href="https://github.com/sundarshahi/bughunt">GitHub</a></nav></div></header>
+<main id="main"><div class="wrap doc"><aside><h2>Docs</h2><nav aria-label="Docs"><a href="install.html">Install</a><a href="layers.html">All layers</a><a href="scan.html">Read the code</a><a href="deps.html">Packages, secrets, infra</a><a href="api.html">Attack an API</a><a href="web.html">Web apps</a><a href="fuzz.html">Fuzz</a><a href="ai.html">AI</a><a href="lab.html">The lab</a><a href="terminal.html" aria-current="page">In a terminal</a><a href="reports.html">Reports</a><a href="ci.html">Use in CI</a><a href="settings.html">Settings</a><a href="safety.html">Safety</a><a href="found.html">What it has found</a></nav></aside><article>
+
+<h1>In a terminal</h1>
+<p class="lede">Type <code>bughunt</code> in a repo. It says what can run there, runs what you pick while you watch, and lets you read every finding without leaving the terminal.</p>
+<pre><code>~/code/shop                                                  bughunt 0.4.0
+
+bughunt · a full security check
+This folder is a git repo with Python, a Dockerfile and GitHub workflows.
+
+WHAT CAN RUN HERE
+  ✓ code            opengrep
+  ✓ packages        osv-scanner
+  ✓ secrets         gitleaks
+  ✓ infrastructure  trivy, zizmor
+  ✓ fuzz            the repo's own fuzz targets, when it has some
+  · web, api        need a running app
+  · ai agent        claude found; used only when you ask for it
+
+WHAT TO DO
+  ▸ Check everything here       bughunt audit .
+    …and a running web app      asks for its address
+    Open the last report        from 2026-11-28
+    Try it on the lab           21 planted holes
+
+↑ ↓ choose   enter run   ? what each does   q quit</code></pre>
+<p>Every choice is a command you can type yourself. The screens only appear when a person is watching: in a pipe, a file, CI or with <code>--plain</code>, bughunt prints the same plain report as always, and the exit status is the same either way.</p>
+
+<h2>A run as it happens</h2>
+<p><code>bughunt audit</code> and <code>bughunt lab</code> show each layer as it runs, how long it took, and what has been found so far.</p>
+<pre><code>$ bughunt audit .                                              0:45 so far
+
+✓ Read the code                 17 worth reading of 18 raw flags     0:02
+✓ Known-vulnerable packages     7 have published vulnerabilities     0:07
+✓ Leaked secrets                1 in the files, 1 more in history    0:03
+✓ Infrastructure                4 configuration files; 32 problems   0:02
+◑ Fuzz                          running                              0:29
+
+FOUND SO FAR
+    3  critical
+   30  high
+   19  medium
+   15  low
+
+v found so far   s skip layer   ctrl-c stop, keep what ran</code></pre>
+<div class="table-scroll"><table>
+<thead><tr><th>Key</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>v</code></td><td>Read what has been found so far, while the run goes on.</td></tr>
+<tr><td><code>s</code></td><td>Stop the layer that is running and go on with the next. The skipped layer is listed under <em>not covered</em>, never as clean.</td></tr>
+<tr><td><code>ctrl-c</code></td><td>Stop. What already ran is kept and reported; the rest is listed as stopped, and the exit status is 2.</td></tr>
+</tbody></table></div>
+
+<h2>The summary</h2>
+<p>When the run ends: the overall risk, the most serious findings, what was not covered, and where the report was saved.</p>
+<pre><code>Critical risk: fix before anything else
+68 findings: 3 critical, 27 high, 22 medium, 16 low. At least one finding can be
+used from outside with serious harm.
+
+MOST SERIOUS
+  CRIT django 3.2.0 has 38 published vulnerabilities, the worst scored 9.8 of 10
+  CRIT pyyaml 5.3 has 2 published vulnerabilities, the worst scored 9.8 of 10
+  HIGH SQL built from user input · shop.py:69
+  and 65 more
+
+NOT COVERED
+  ! Web app  no address given
+
+REPORT SAVED
+  report.html  to read or send
+  report.json  for the next retest
+
+NEXT
+  After fixing, see what changed:
+  bughunt audit . --compare ~/.cache/bughunt/out/shop/report.json
+
+v read the findings   o open report.html   q quit       exit status 1: findings</code></pre>
+<p>Each live run saves <code>report.html</code> and <code>report.json</code> next to its logs, in <code>~/.cache/bughunt/out/&lt;name&gt;</code>. When you leave, the terminal keeps the risk, the count and the two paths.</p>
+
+<h2>Every finding</h2>
+<pre><code>bughunt view ~/.cache/bughunt/out/shop/report.json</code></pre>
+<p>Any JSON report opens here, from a live run or from <code>--format json</code>. The list is most serious first; the finding you pick shows its place, evidence, fix and references beside it, or on its own page in a narrow terminal.</p>
+<div class="table-scroll"><table>
+<thead><tr><th>Key</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>↑ ↓</code></td><td>Move through the list.</td></tr>
+<tr><td><code>0</code>–<code>4</code></td><td>Every level, or only critical, high, medium or low.</td></tr>
+<tr><td><code>/</code></td><td>Search the message, place, rule and layer. <code>esc</code> clears it.</td></tr>
+<tr><td><code>c</code></td><td>Copy the command that reproduces it (an API finding's <code>curl</code>), or else where it is.</td></tr>
+<tr><td><code>space</code></td><td>Scroll a long finding.</td></tr>
+<tr><td><code>enter</code></td><td>In a narrow terminal, switch between the list and the finding.</td></tr>
+<tr><td><code>esc</code>, <code>q</code></td><td>Back, and quit.</td></tr>
+</tbody></table></div>
+
+<h2>The lab</h2>
+<p><code>bughunt lab</code> ends on its score: each planted hole, found ✓, missed ✗ or not tested ○, and the layer that found it. <code>v</code> opens every finding, <code>s</code> the summary.</p>
+
+<h2>Colours, and when there are none</h2>
+<p>The screens use your terminal's own colours, so they follow its light or dark theme. Severity is always written next to its colour, never shown by colour alone. <code>NO_COLOR</code> leaves only bold and dim. Everything shown from a scanned repo has its control characters replaced, as in the plain report.</p>
+
+</article></div></main>
+<footer class="foot"><div class="wrap"><span>bughunt is free and open source (MIT or Apache-2.0). No paid plan, no accounts, no telemetry.</span><span><a href="https://github.com/sundarshahi/bughunt">Source</a> · <a href="https://github.com/sundarshahi/bughunt/blob/main/CONTRIBUTING.md">Contribute</a> · <a href="safety.html#report">Report a security issue</a></span></div></footer>
+</body>
+</html>

@@ -233,6 +233,25 @@ bill. An agent is creative and fallible, so it is confined and checked:
   dropped as unproven: a model's claim is not evidence;
 - if the tool declines the task, that is reported as such, and nothing is retried around it.
 
+## Screens in a terminal, never in place of the report
+
+`bughunt` with no command, and `audit` and `lab`, show live screens when stdin and stdout are both a
+terminal and the output is text going nowhere else. Anything else (a pipe, `--output`, another
+`--format`, CI, `TERM=dumb`, `--plain`) gets the plain report exactly as before. A script can never
+get a screen it did not ask for, and the exit status does not depend on which one was shown.
+
+- The screens read only the report: a live run is turned into the same JSON shape that
+  `bughunt view` reads from a file, so there is one way to show a finding, and every string from the
+  scanned repo is made printable once, there.
+- A run reports progress per layer (`progress.rs`). The person can skip the running layer or stop
+  the run; every outside program is started through one wait that notices, so the engine is stopped,
+  not left running. A skipped or stopped layer is recorded as not run, with that reason, so a retest
+  cannot call its findings fixed.
+- The start screen offers commands, not settings: each choice is something the person could have
+  typed, and the screen says so.
+- Named terminal colours, so the person's theme decides light or dark. Severity is always written
+  next to its colour.
+
 ## One report shape
 
 Every layer reports the same thing: layer, severity, rule, where, a message, evidence (the code

@@ -19,7 +19,7 @@
 <body>
 <a class="skip" href="#main">Skip to content</a>
 <header class="top"><div class="wrap"><a class="brand" href="./"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="14" cy="14" r="9" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="14" cy="14" r="3" fill="currentColor"/><path d="M21 21l8 8" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/></svg>bughunt</a><nav aria-label="Main"><a href="install.html">Install</a><a href="layers.html">Layers</a><a href="lab.html">Lab</a><a href="ai.html">AI</a><a href="reports.html" aria-current="page">Reports</a><a href="ci.html">Use in CI</a><a href="https://github.com/sundarshahi/bughunt">GitHub</a></nav></div></header>
-<main id="main"><div class="wrap doc"><aside><h2>Docs</h2><nav aria-label="Docs"><a href="install.html">Install</a><a href="layers.html">All layers</a><a href="scan.html">Read the code</a><a href="deps.html">Packages, secrets, infra</a><a href="api.html">Attack an API</a><a href="web.html">Web apps</a><a href="fuzz.html">Fuzz</a><a href="ai.html">AI</a><a href="lab.html">The lab</a><a href="reports.html" aria-current="page">Reports</a><a href="ci.html">Use in CI</a><a href="settings.html">Settings</a><a href="safety.html">Safety</a><a href="found.html">What it has found</a></nav></aside><article>
+<main id="main"><div class="wrap doc"><aside><h2>Docs</h2><nav aria-label="Docs"><a href="install.html">Install</a><a href="layers.html">All layers</a><a href="scan.html">Read the code</a><a href="deps.html">Packages, secrets, infra</a><a href="api.html">Attack an API</a><a href="web.html">Web apps</a><a href="fuzz.html">Fuzz</a><a href="ai.html">AI</a><a href="lab.html">The lab</a><a href="terminal.html">In a terminal</a><a href="reports.html" aria-current="page">Reports</a><a href="ci.html">Use in CI</a><a href="settings.html">Settings</a><a href="safety.html">Safety</a><a href="found.html">What it has found</a></nav></aside><article>
 
 <h1>Reports</h1>
 <p class="lede">Every layer reports in the same shape, so one command can give you one report, in the form its reader needs.</p>
@@ -35,7 +35,7 @@ bughunt scan . --format sarif --output report.sarif</code></pre>
 <div class="table-scroll"><table>
 <thead><tr><th><code>--format</code></th><th>For</th></tr></thead>
 <tbody>
-<tr><td><code>text</code> (default)</td><td>Reading in a terminal.</td></tr>
+<tr><td><code>text</code> (default)</td><td>Reading in a terminal. In a terminal, <code>audit</code> and <code>lab</code> also show <a href="terminal.html">live screens</a>, then print the plain result.</td></tr>
 <tr><td><code>markdown</code></td><td>A pull request comment or a CI job summary.</td></tr>
 <tr><td><code>html</code></td><td>One self-contained page to send someone. It has no scripts and fetches nothing, so it is safe to open and works offline.</td></tr>
 <tr><td><code>json</code></td><td>Scripts: every section and finding, with every field.</td></tr>

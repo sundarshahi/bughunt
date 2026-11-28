@@ -280,7 +280,10 @@ fn not_a_way_out(repo: &Path, path: PathBuf) -> Result<PathBuf> {
 /// The rules at the commit this version was tested with, and nothing newer.
 fn fetch_rules(rules: &Path) -> Result<()> {
     tools::need("git")?;
-    let git = |args: &[&str]| Command::new("git").arg("-C").arg(rules).args(args).status().is_ok_and(|s| s.success());
+    let git = |args: &[&str]| {
+        let quiet = |c: &mut Command| c.stdin(Stdio::null()).stdout(Stdio::null()).stderr(Stdio::null()).status();
+        quiet(Command::new("git").arg("-C").arg(rules).args(args)).is_ok_and(|s| s.success())
+    };
     fs::create_dir_all(rules).map_err(|e| format!("could not create {}: {e}", rules.display()))?;
     if git(&["init", "-q"])
         && git(&["fetch", "-q", "--depth", "1", RULES_REPO, RULES_COMMIT])
@@ -330,6 +333,8 @@ fn export(repo: &Path, git_ref: &str, dest: &Path) -> Result<PathBuf> {
             .arg(repo)
             .args(args)
             .env("GIT_INDEX_FILE", &index)
+            .stdin(Stdio::null())
+            .stdout(Stdio::null())
             .stderr(Stdio::null())
             .status();
         run.is_ok_and(|s| s.success())

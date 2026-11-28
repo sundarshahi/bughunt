@@ -201,6 +201,16 @@ impl Report {
         Ok(())
     }
 
+    /// The exit status: 0 nothing found, 1 findings, 2 could not run in whole or in part.
+    pub fn status(&self) -> u8 {
+        match self.exit {
+            Some(code) => code,
+            None if !self.findings.is_empty() => 1,
+            None if self.incomplete() => 2,
+            None => 0,
+        }
+    }
+
     pub fn count(&self, s: Severity) -> usize {
         self.findings.iter().filter(|f| f.severity == s).count()
     }

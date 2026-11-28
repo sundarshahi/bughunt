@@ -640,3 +640,15 @@ fn a_retest_marks_findings_new_or_still_open_and_lists_what_was_fixed() {
     assert_eq!(code(&o), 2);
     assert!(err(&o).contains("is not a bughunt JSON report"), "{}", err(&o));
 }
+
+#[test]
+fn without_a_terminal_there_are_no_screens_only_plain_output() {
+    let s = Sandbox::new("noscreens");
+    let o = s.bughunt(&[]);
+    assert_eq!(code(&o), 2);
+    assert!(out(&o).contains("Usage: bughunt"), "{}", out(&o));
+    s.write("report.json", r#"{"command": "audit", "target": "x", "findings": []}"#);
+    let o = s.bughunt(&["view", "report.json"]);
+    assert_eq!(code(&o), 2);
+    assert!(err(&o).contains("view needs a terminal"), "{}", err(&o));
+}

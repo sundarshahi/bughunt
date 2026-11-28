@@ -47,7 +47,15 @@ cargo run -- scan ~/code/some-repo
 | `src/api.rs` | The host check, routes to OpenAPI, runs Schemathesis, reads its report. |
 | `src/fuzz/mod.rs` | Runs fuzz targets and reads each engine's result (libFuzzer, Go, AFL++, PHP-Fuzzer). |
 | `src/fuzz/langs.rs` | One function per language: finds its targets and builds the command for each. |
+| `src/deps.rs` | Runs osv-scanner; one finding per package, rated by its worst CVE. |
+| `src/secrets.rs` | Runs gitleaks on the files and the git history. |
+| `src/infra.rs` | Runs trivy (containers, Kubernetes, cloud templates) and zizmor (CI workflows). |
+| `src/web.rs` | Crawls a running web app (katana) and attacks it (nuclei); groups the raw matches. |
+| `src/ai.rs` | Prompt-injection tests, the pentest agent on the person's AI tool, and `bughunt probe`. |
+| `src/lab.rs` | The lab: writes and starts the shop, runs every layer, scores against the answer key. |
 | `src/audit.rs` | `bughunt audit`: every layer into one report. |
+| `src/progress.rs` | Steps of a run, progress for the live screen, skip and stop. |
+| `src/tui.rs` | The terminal screens: start, a run as it happens, summary, findings, lab score. |
 | `src/finding.rs` | The one shape every layer reports in. |
 | `src/output.rs` | Text, JSON, SARIF, Markdown and HTML. |
 | `src/config.rs` | `bughunt.toml`. |

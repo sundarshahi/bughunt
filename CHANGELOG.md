@@ -19,6 +19,22 @@
   against an answer key of 21 planted holes. Found 21 of 21; CI requires that on every change.
 - `audit` runs the packages, secrets and infrastructure layers by default, and the web layer with `--web`.
 
+### In a terminal
+
+- **`bughunt` with no command** says what can run in the folder (the engines found, the agent
+  found) and offers what to do: check everything, check with a running web app, open the last
+  report, try the lab, set up what is missing. Every choice is a command.
+- **`audit` and `lab` show the run as it happens**: each layer, its time, and what has been found so
+  far. `v` reads the findings so far, `s` skips the running layer, `ctrl-c` stops and keeps what
+  ran. A skipped or stopped layer is reported as not run, never as clean, and the exit status says so.
+- **A summary when the run ends**: overall risk, most serious findings, what was not covered, and
+  `report.html` and `report.json` saved next to the logs, with the command for a retest.
+- **`bughunt view report.json`**: every finding, most serious first, with its evidence, fix and
+  references. Filter by level (`0`–`4`), search (`/`), copy the command that reproduces it (`c`).
+- The lab ends on its score: each planted hole found, missed or not tested.
+- Only when a person is watching: in a pipe, a file, CI or with `--plain`, the plain report as
+  before. The terminal's own colours, so light and dark themes both work; `NO_COLOR` is obeyed.
+
 ### Reports
 
 - Four severities: critical, high, medium, low. Package findings are rated by CVSS.
@@ -38,7 +54,8 @@
 ### Other
 
 - Needs Rust 1.86 or newer to build from source (was 1.85), for quick-xml 0.42.
-- Dependencies updated: quick-xml 0.42, toml 1.2, clap 4.6.10.
+- Dependencies updated: quick-xml 0.42, toml 1.2, clap 4.6.10. New: ratatui 0.30, for the screens.
+- Fetching the scanner's rules no longer prints git's output on the terminal.
 
 ## 0.3.0 — 2026-11-28
 
