@@ -38,7 +38,7 @@ HIGH login-not-checked    GET /api/reports  | [200] OK
 | Command | What it does | Finds |
 |---|---|---|
 | `bughunt scan <repo>` | Reads the code (Opengrep, 30+ languages) and cuts ~99% noise down to a shortlist | Injection, unsafe output, weak crypto, missing checks |
-| `bughunt api --url …` | Attacks a running API with thousands of generated requests (Schemathesis) | Crashes (500s), endpoints that skip the login check |
+| `bughunt api --url …` | Attacks a running REST, GraphQL or gRPC API with thousands of generated requests (Schemathesis) | Crashes, endpoints that skip the login check, one user reading another's data, and with `--full` every method, check and multi-step sequence |
 | `bughunt fuzz <repo>` | Runs the repo's own fuzz targets in eight languages, or any fuzzer you name | Crashes, hangs, and broken promises in parsers |
 | `bughunt audit <repo>` | Every layer that can run, as one report | All of the above, with fix advice |
 
@@ -64,6 +64,10 @@ bughunt scan ~/code/shop                          # the working files
 bughunt scan ~/code/shop --ref origin/main        # a clean export of one branch
 bughunt api --url http://localhost:3000 --rails-routes routes.txt --token-file token
 bughunt api --url http://localhost:3000 --spec openapi.json -- --rate-limit 400/m
+bughunt api --url http://localhost:3000 --graphql /graphql      # GraphQL: the schema comes from the server
+bughunt api --url grpc://localhost:50051 --write                # gRPC, through the server's reflection
+bughunt api --url http://localhost:3000 --spec openapi.json --peer alice=a.token --peer bob=b.token
+bughunt api --url http://localhost:3000 --spec openapi.json --full   # everything: throwaway database only
 bughunt fuzz ~/code/parser --seconds 300
 ```
 
@@ -130,10 +134,12 @@ findings silently.
 - `api` refuses any host that is not this machine (`localhost`, `127.0.0.1`, `*.localhost`,
   `*.test`). `--allow-host H` permits one named test environment. Never production: it sends
   thousands of malformed requests.
-- `api` only reads (GET) unless `--write` is given, and it does not use proxy settings, stray
-  settings files or anything else that could send a request somewhere you did not name.
-- The login token is read from a file or `BUGHUNT_TOKEN` and never appears on a command line, in
-  the logs or in a report.
+- `api` only reads unless told otherwise: GET for REST, queries for GraphQL. It does not use proxy
+  settings, stray settings files or anything else that could send a request somewhere you did not
+  name. `--write` adds every method that changes data; `--full` adds every check and phase too.
+  Both are for a throwaway database. gRPC has no reads it can tell apart, so it needs one of them.
+- Login tokens are read from files or `BUGHUNT_TOKEN` and never appear on a command line, in the
+  logs or in a report.
 - `scan` runs nothing from the repo it reads. `fuzz` and `audit` build and run the repo's code:
   use them only on code you would run the tests of.
 

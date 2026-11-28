@@ -1,0 +1,7 @@
+{"openapi":"3.0.3","info":{"title":"t","version":"0"},
+ "paths":{
+  "/api/orders":{"get":{"responses":{"200":{"description":"ok"}}},
+                 "post":{"requestBody":{"content":{"application/json":{"schema":{"type":"object","properties":{"owner":{"type":"string"}},"required":["owner"]}}}},"responses":{"201":{"description":"made"}}}},
+  "/api/orders/{id}":{"parameters":[{"name":"id","in":"path","required":true,"schema":{"type":"integer"}}],
+     "get":{"responses":{"200":{"description":"ok"}}},
+     "delete":{"responses":{"204":{"description":"gone"}}}}}}

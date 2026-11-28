@@ -15,7 +15,7 @@ These count, and are the ones that matter most:
 
 - a way to make `bughunt api` send requests to a host that is not this machine without
   `--allow-host` naming it;
-- a way to make it send anything but GET without `--write`;
+- a way to make it send anything but GET (REST) or a query (GraphQL) without `--write` or `--full`;
 - the login token appearing on a command line, in a log or in a report;
 - a scanned repo making `bughunt scan` run a command, write outside the output folder, or leave a
   finding out without it being counted;
@@ -56,14 +56,19 @@ So you can judge the impact of a report.
   names the host. An address with a login part, escapes or an impossible port is refused outright.
   `*.test` and `*.localhost` are names reserved for local use; where they point is up to your own
   machine's or network's name lookup.
-- **Read-only.** Only GET is sent unless you pass `--write`. Schemathesis's habit of also trying
-  the methods a path does not list is turned off, so no DELETE or POST is sent on a read-only run.
+- **Read-only.** Only GET is sent to a REST API, and only queries to a GraphQL API, unless you pass
+  `--write` or `--full`. Schemathesis's habit of also trying the methods a path does not list is
+  turned off, so no DELETE or POST is sent on a read-only run. gRPC has no reads bughunt can tell
+  apart from writes, so a gRPC run needs `--write` or `--full`.
+- **`--full`** sends every method, including ones a path does not list, every check and every
+  phase. It changes data: use it only against a database you can throw away.
 - **Nowhere else.** Proxy settings in the environment are not used for a local address. A
   `schemathesis.toml` lying in the working folder is not read: bughunt always passes its own. A
   description that pulls parts of itself from another host (`$ref: https://…`) is refused. Only
   flags that pace or narrow a run may follow `--`.
 - **The token stays private.** It is read from a file or `BUGHUNT_TOKEN` and handed to Schemathesis
-  through the environment, never as an argument. If the server echoes it back in an error, it is
+  through the environment, never as an argument. The users given with `--peer` are written to a
+  file in the output folder that only your account can read, removed when the run ends. If the server echoes it back in an error, it is
   replaced with `[Filtered]` in the report, the log and the saved results.
 
 **`fuzz` and `audit`**

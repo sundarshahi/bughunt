@@ -60,7 +60,7 @@ clean   request  220,766 inputs
 <div><h3>A shortlist, not a dump</h3><p>A scanner's raw output is about 99% noise. bughunt leaves out style rules and files that are not shipped, counts what it left out, and shows the rest.</p></div>
 <div><h3>Honest about coverage</h3><p>An endpoint that only said "not found" was not tested. A fuzz target that never built did not pass. Each report says how much was really reached.</p></div>
 <div><h3>Only new findings</h3><p>Review the list once and record it. After that, only new flags are reported, even when the code around the old ones moves.</p></div>
-<div><h3>Safe by default</h3><p>The API layer refuses any host but this machine, only reads unless told otherwise, and never puts your login token on a command line.</p></div>
+<div><h3>Every kind of API</h3><p>REST, GraphQL and gRPC. Read-only by default; <code>--full</code> sends every method and runs every check, and <code>--peer</code> checks that no user can read another's data.</p></div>
 <div><h3>A report you can send</h3><p>Each finding comes with its evidence and what to do about it. Read it in the terminal, post it on a pull request, send it as one HTML page, or feed it to a dashboard as SARIF.</p></div>
 <div><h3>Any language</h3><p>Reading code covers 30+ languages. Fuzz targets are found and run for Rust, Go, Python, JavaScript, TypeScript, Ruby, Java, C, C++ and PHP. Any other fuzzer can be named as a command.</p></div>
 </div>

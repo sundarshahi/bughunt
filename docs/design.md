@@ -108,11 +108,36 @@ itself from another host is refused; and only flags that pace or narrow a run ma
 through the environment and a settings file that names the variable, and never passed as an
 argument. If the server echoes it back, it is filtered from the report, the log and the results.
 
+### Every kind of API, and how far a run goes
+
+The engine reads three kinds of description: OpenAPI for REST, a GraphQL schema (from a file, or
+from the server itself), and gRPC (a descriptor set, or the server's own reflection). WebSockets and
+streaming gRPC calls are not covered by it, so they are not covered here.
+
+A run goes as far as it is told, and says in its first line how far that was:
+
+| | REST | GraphQL | gRPC |
+|---|---|---|---|
+| default | GET only, no probing with unlisted methods | queries only | refused: no way to tell a read |
+| `--write` | every listed method, plus probes with the unlisted ones (QUERY, TRACE, …) | queries and mutations | every method |
+| `--full` | `--write`, plus every check and every phase, including multi-step sequences | same | same, without the phases gRPC lacks |
+
+New endpoints are covered without any setting: the description is read again on every run, from
+the routes, the file, or the server.
+
+**One user reading another's data** (OWASP API1) is the most common serious API hole, and no single
+login can find it. With two or more `--peer` users, the engine repeats a read that one user made of
+their own record as each other user, and reports it when the other gets the same record. It only
+repeats reads, so it runs on read-only runs too.
+
 ### What counts as a finding
 
 - A 5xx answer to a request the operation should handle.
 - A 2xx answer to a request with no login, on an operation that needs one. Marking an operation
   as open hides this finding, so only whole, well-known names do it (`public`, `auth`, `health`).
+- One user receiving another user's record (with `--peer`).
+- With `--full`: a deleted record still answering, input the description forbids being accepted,
+  an unlisted method not refused, and answers that break the description.
 
 And what does not:
 

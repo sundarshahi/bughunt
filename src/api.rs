@@ -1,4 +1,5 @@
-//! Layer 1: attack a running API with Schemathesis. Server errors and missing login checks.
+//! Layer 1: attack a running API with Schemathesis: REST (OpenAPI), GraphQL and gRPC.
+//! Server errors, missing login checks, one user reading another's data, and more with `--full`.
 
 use crate::config::{self, pattern};
 use crate::finding::{Finding, Report, Severity};
@@ -23,10 +24,16 @@ const PUBLIC_WORDS: &str = "public|auth|sessions|registrations|passwords|health|
 use crate::TOKEN_ENV;
 /// The version whose report wording this was written against and tested with.
 const SCHEMATHESIS: &str = "schemathesis@4.34.4";
-const PROXY_VARS: [&str; 6] = ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "http_proxy", "https_proxy", "all_proxy"];
+/// The same version with what it needs for gRPC, on a Python that gRPC has packages for.
+const SCHEMATHESIS_GRPC: [&str; 4] = ["--python", "3.13", "--from", "schemathesis[grpc]==4.34.4"];
+const PROXY_VARS: [&str; 8] =
+    ["HTTP_PROXY", "HTTPS_PROXY", "ALL_PROXY", "GRPC_PROXY", "http_proxy", "https_proxy", "all_proxy", "grpc_proxy"];
+/// Every HTTP method a routes listing can name. With --write or --full, all of them are described.
+const ALL_METHODS: [&str; 7] = ["GET", "HEAD", "OPTIONS", "POST", "PUT", "PATCH", "DELETE"];
 /// What may follow `--`: flags that pace a run or narrow it. Nothing that changes where requests
 /// go, which methods are sent, or what is sent with them.
-const EXTRA_OK: [&str; 16] = [
+const EXTRA_OK: [&str; 17] = [
+    "--max-time",
     "--rate-limit",
     "--request-timeout",
     "--max-response-time",
@@ -55,30 +62,99 @@ fn public_pattern() -> String {
 
 #[derive(clap::Args)]
 pub struct Args {
-    /// Base address of the running app, e.g. http://localhost:3000
+    /// Where the API is running: http://localhost:3000, or grpc://localhost:50051 for gRPC
     #[arg(long)]
     pub url: String,
-    /// OpenAPI file that describes the API
-    #[arg(long, value_name = "FILE", conflicts_with = "rails_routes", required_unless_present = "rails_routes")]
+    /// A description of the API: OpenAPI (.json, .yaml), GraphQL (.graphql) or gRPC (.binpb, .pb, .protoset)
+    #[arg(long, value_name = "FILE", conflicts_with_all = ["rails_routes", "graphql"])]
     pub spec: Option<PathBuf>,
     /// Output of `bin/rails routes`, turned into a minimal description
-    #[arg(long, value_name = "FILE")]
+    #[arg(long, value_name = "FILE", conflicts_with = "graphql")]
     pub rails_routes: Option<PathBuf>,
+    /// A GraphQL API: the path of its endpoint on --url, whose schema is read from the server
+    #[arg(long, value_name = "PATH")]
+    pub graphql: Option<String>,
     /// File holding a test user's login token (or set BUGHUNT_TOKEN)
     #[arg(long, value_name = "FILE")]
     pub token_file: Option<PathBuf>,
+    /// Two or more users, as NAME=TOKEN_FILE: checks that none can read another's data
+    #[arg(long, value_name = "NAME=FILE")]
+    pub peer: Vec<String>,
     /// Generated requests per operation
     #[arg(long, default_value_t = 8)]
     pub examples: u32,
-    /// Also send POST, PUT, PATCH and DELETE: only against a throwaway database
+    /// Also send every method that changes data: only against a throwaway database
     #[arg(long)]
     pub write: bool,
+    /// Everything: every method (also those a path does not list), every check, every phase.
+    /// Changes data: only against a throwaway database
+    #[arg(long)]
+    pub full: bool,
     /// Allow one host that is not this machine: a test environment you own, never production
     #[arg(long, value_name = "HOST")]
     pub allow_host: Option<String>,
     /// Flags for Schemathesis that pace or narrow the run, e.g. `-- --rate-limit 400/m`
     #[arg(last = true)]
     pub extra: Vec<String>,
+}
+
+/// What kind of API, from how it is described or reached.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Kind {
+    Rest,
+    GraphQl,
+    Grpc,
+}
+
+/// How far a run may go.
+#[derive(Clone, Copy, Debug, PartialEq)]
+pub enum Reach {
+    /// Reads only: GET for REST, queries for GraphQL.
+    Read,
+    /// Every method the description lists, and probes with the ones it does not.
+    Write,
+    /// Write, plus every check and every phase, including multi-step sequences.
+    Full,
+}
+
+pub fn kind_of(url: &str, spec: Option<&Path>, graphql: bool) -> Kind {
+    let ext = spec.and_then(|p| p.extension()).map(|e| e.to_string_lossy().to_ascii_lowercase()).unwrap_or_default();
+    let scheme = url.split("://").next().unwrap_or("").to_ascii_lowercase();
+    if scheme == "grpc" || scheme == "grpcs" || matches!(ext.as_str(), "binpb" | "pb" | "protoset") {
+        Kind::Grpc
+    } else if graphql || matches!(ext.as_str(), "graphql" | "gql" | "graphqls") {
+        Kind::GraphQl
+    } else {
+        Kind::Rest
+    }
+}
+
+/// What a run of this kind and reach sends, in words for the report.
+fn reach_line(kind: Kind, reach: Reach) -> &'static str {
+    match (kind, reach) {
+        (Kind::Rest, Reach::Read) => "read-only: GET only, and no probing with methods a path does not list",
+        (Kind::GraphQl, Reach::Read) => "read-only: queries only, no mutations",
+        (_, Reach::Write) => {
+            "writes: every method or mutation the description has, and probes with the ones it does not"
+        }
+        (_, Reach::Full) => "full: every method or mutation, probes with the ones not listed, every check, every phase",
+        (Kind::Grpc, Reach::Read) => "",
+    }
+}
+
+/// The checks and phases for a run. Kept apart so the choice is tested.
+pub fn plan(kind: Kind, reach: Reach, peers: bool) -> (String, String) {
+    if reach == Reach::Full {
+        // gRPC has no example or negative-data phase in the engine.
+        let phases =
+            if kind == Kind::Grpc { "coverage,fuzzing,stateful" } else { "examples,coverage,fuzzing,stateful" };
+        return ("all".into(), phases.into());
+    }
+    let mut checks = "not_a_server_error,ignored_auth".to_string();
+    if peers {
+        checks.push_str(",object_level_authorization");
+    }
+    (checks, "coverage,fuzzing".into())
 }
 
 pub fn run(a: &Args, ctx: &Ctx) -> Result<Report> {
@@ -93,6 +169,18 @@ pub fn run(a: &Args, ctx: &Ctx) -> Result<Report> {
         ));
     }
     check_extra(&a.extra)?;
+    let kind = kind_of(&a.url, a.spec.as_deref(), a.graphql.is_some());
+    let reach = match (a.full, a.write) {
+        (true, _) => Reach::Full,
+        (false, true) => Reach::Write,
+        (false, false) => Reach::Read,
+    };
+    if kind == Kind::Grpc && reach == Reach::Read {
+        return Err("gRPC has no way to tell a read from a write, so a read-only run is not possible. Run with \
+                    --write or --full against a server whose data you can throw away."
+            .into());
+    }
+    let peers = read_peers(&a.peer)?;
     let cwd = std::env::current_dir().map_err(|e| e.to_string())?;
     let cfg = config::load(ctx.config.as_deref(), &cwd)?.api;
     let skip = pattern(&skip_pattern(), &cfg.skip, "api.skip")?;
@@ -106,23 +194,49 @@ pub fn run(a: &Args, ctx: &Ctx) -> Result<Report> {
 
     let out = ctx.out_dir.join(format!("api-{}", host.replace(':', "_")));
     fs::create_dir_all(&out).map_err(|e| format!("could not create {}: {e}", out.display()))?;
+    // The engine keeps files of its own where it runs, so it runs here; every path it is given is whole.
+    let out = out.canonicalize().map_err(|e| format!("{}: {e}", out.display()))?;
     let mut report = Report::new("api", a.url.clone(), out.display().to_string());
-    report.open("api", "Attack the API");
+    let title = match kind {
+        Kind::Rest => "Attack the API (REST)",
+        Kind::GraphQl => "Attack the API (GraphQL)",
+        Kind::Grpc => "Attack the API (gRPC)",
+    };
+    report.open("api", title);
+    report.say(reach_line(kind, reach));
 
-    let (spec, described_by) = match (&a.spec, &a.rails_routes) {
-        (Some(spec), _) => {
-            let text = fs::read_to_string(spec).map_err(|e| format!("could not read {}: {e}", spec.display()))?;
-            if let Some(elsewhere) = remote_ref(&text) {
+    // Where the engine reads the description: a file, or the running server itself.
+    let (location, described_by) = match (&a.spec, &a.rails_routes, &a.graphql) {
+        (Some(spec), _, _) => {
+            let bytes = fs::read(spec).map_err(|e| format!("could not read {}: {e}", spec.display()))?;
+            if let Some(elsewhere) = remote_ref(&String::from_utf8_lossy(&bytes)) {
                 return Err(format!(
                     "{} points at {elsewhere}: bughunt will not fetch part of a description from another host. Put it in the file.",
                     spec.display()
                 ));
             }
-            (spec.clone(), spec.clone())
+            let whole = spec.canonicalize().map_err(|e| format!("{}: {e}", spec.display()))?;
+            (whole.display().to_string(), spec.display().to_string())
         }
-        (None, Some(routes)) => {
+        (None, None, Some(endpoint)) => {
+            // Read from the same host the guard has just checked.
+            if !endpoint.starts_with('/')
+                || endpoint.starts_with("//")
+                || endpoint.contains("://")
+                || endpoint.contains(['\\', '@', ' '])
+            {
+                return Err(format!("--graphql {endpoint:?}: give the endpoint's path on --url, such as /graphql"));
+            }
+            let at = format!("{}{endpoint}", a.url.trim_end_matches('/'));
+            (at.clone(), at)
+        }
+        (None, None, None) if kind == Kind::Grpc => {
+            // The server describes itself (gRPC reflection).
+            (a.url.clone(), a.url.clone())
+        }
+        (None, Some(routes), _) => {
             let text = fs::read_to_string(routes).map_err(|e| format!("could not read {}: {e}", routes.display()))?;
-            let methods: &[&str] = if a.write { &["GET", "POST", "PUT", "PATCH", "DELETE"] } else { &["GET"] };
+            let methods: &[&str] = if reach == Reach::Read { &["GET"] } else { &ALL_METHODS };
             let prefix = cfg.path_prefix.as_deref().unwrap_or("/api/");
             let r = routes_to_openapi(&text, methods, prefix, &skip, &public);
             if r.ops == 0 {
@@ -136,20 +250,35 @@ pub fn run(a: &Args, ctx: &Ctx) -> Result<Report> {
             let path = out.join("openapi.json");
             fs::write(&path, format!("{:#}\n", r.doc))
                 .map_err(|e| format!("could not write {}: {e}", path.display()))?;
-            (path, routes.clone())
+            (path.display().to_string(), routes.display().to_string())
         }
-        (None, None) => return Err("give --spec or --rails-routes".into()),
+        (None, None, None) => {
+            return Err(
+                "say what the API is: --spec FILE, --rails-routes FILE, --graphql /path, or a grpc:// address".into()
+            )
+        }
     };
 
     // bughunt's own settings file is always given, so one lying in the working folder is never
     // picked up: such a file can load code and send every request somewhere else.
     let mut settings = String::new();
-    if !token.is_empty() {
+    let wfc = out.join("users.json");
+    let _ = fs::remove_file(&wfc);
+    if !peers.is_empty() {
+        // Each user's token goes in a file only this account can read, removed after the run.
+        write_private(&wfc, &peer_file(&peers))?;
+        let names: Vec<String> = peers.iter().map(|(name, _)| format!("{name:?}")).collect();
+        settings.push_str(&format!(
+            "[auth.wfc]\npath = {:?}\npeers = [{}]\n",
+            wfc.display().to_string(),
+            names.join(", ")
+        ));
+    } else if !token.is_empty() {
         // The token reaches Schemathesis through the environment, never on a command line,
         // where every other process on the machine could read it.
         settings.push_str(&format!("headers = {{ Authorization = \"Bearer ${{{TOKEN_ENV}}}\" }}\n"));
     }
-    if !a.write {
+    if reach == Reach::Read && kind == Kind::Rest {
         // Without this, every path is also probed with the methods it does not list:
         // DELETE, POST, PUT and PATCH, with the login token.
         settings.push_str("\n[phases.coverage]\nunexpected-methods = []\n");
@@ -161,7 +290,13 @@ pub fn run(a: &Args, ctx: &Ctx) -> Result<Report> {
     let log = out.join("run.log");
     let _ = fs::remove_file(&junit);
     let mut cmd = Command::new("uvx");
-    cmd.args(["--quiet", SCHEMATHESIS, "--config-file"]).arg(&settings_file);
+    cmd.current_dir(&out).arg("--quiet");
+    if kind == Kind::Grpc {
+        cmd.args(SCHEMATHESIS_GRPC).arg("schemathesis");
+    } else {
+        cmd.arg(SCHEMATHESIS);
+    }
+    cmd.arg("--config-file").arg(&settings_file);
     if !token.is_empty() {
         cmd.env(TOKEN_ENV, token);
     }
@@ -170,20 +305,38 @@ pub fn run(a: &Args, ctx: &Ctx) -> Result<Report> {
         for var in PROXY_VARS {
             cmd.env_remove(var);
         }
-        cmd.env("NO_PROXY", &host).env("no_proxy", &host);
+        cmd.env("NO_PROXY", &host).env("no_proxy", &host).env("no_grpc_proxy", &host);
     }
-    cmd.arg("run").arg(&spec).args(["--url", &a.url]);
-    cmd.args(["--checks", "not_a_server_error,ignored_auth", "--phases", "coverage,fuzzing"]);
+    cmd.arg("run").arg(&location);
+    // A description read from a file needs to be told where the API is; one read from the
+    // server already knows.
+    if a.graphql.is_none() && location != a.url {
+        cmd.args(["--url", &a.url]);
+    }
+    let (checks, phases) = plan(kind, reach, !peers.is_empty());
+    cmd.args(["--checks", &checks, "--phases", &phases]);
     cmd.args(["--max-examples", &a.examples.to_string(), "--workers", "2", "--request-timeout", "30"]);
     cmd.args(["--continue-on-failure", "--seed", "1", "--report-junit-path"]).arg(&junit);
-    if !a.write {
-        cmd.args(["--include-method", "GET"]);
+    match (kind, reach) {
+        (Kind::Rest, Reach::Read) => {
+            cmd.args(["--include-method", "GET"]);
+        }
+        // GraphQL is always POST: what changes data is a mutation, so only queries are selected.
+        (Kind::GraphQl, Reach::Read) => {
+            cmd.args(["--include-name-regex", "^Query\\."]);
+        }
+        _ => {}
     }
     cmd.args(&a.extra);
-    tools::run_logged(&mut cmd, &log)?;
-    // A server can echo the token back in an error. It stays out of everything bughunt keeps.
+    let ran = tools::run_logged(&mut cmd, &log);
+    let _ = fs::remove_file(&wfc);
+    ran?;
+    // A server can echo a token back in an error. None stays in anything bughunt keeps.
+    let secrets: Vec<&str> = std::iter::once(token).chain(peers.iter().map(|(_, t)| t.as_str())).collect();
     for file in [&log, &junit] {
-        scrub_file(file, token);
+        for secret in &secrets {
+            scrub_file(file, secret);
+        }
     }
 
     let xml = fs::read_to_string(&junit).map_err(|_| format!("the run did not finish; see {}", log.display()))?;
@@ -223,14 +376,15 @@ pub fn run(a: &Args, ctx: &Ctx) -> Result<Report> {
             report.say(format!("  {}: {}", case.name, tools::cut(&first_error(case), 200)));
         }
     }
-    let described_by = described_by.display().to_string();
     for f in &mut t.findings {
         // The file that describes the operation, so a dashboard has somewhere to hang the finding.
         f.path = Some(described_by.clone());
         f.line = Some(1);
-        f.message = scrub(&f.message, token);
-        for line in &mut f.evidence {
-            *line = scrub(line, token);
+        for secret in &secrets {
+            f.message = scrub(&f.message, secret);
+            for line in &mut f.evidence {
+                *line = scrub(line, secret);
+            }
         }
     }
     report.findings = t.findings;
@@ -248,6 +402,49 @@ fn check_extra(extra: &[String]) -> Result<()> {
         }
     }
     Ok(())
+}
+
+/// `--peer alice=alice.token`: each user's name and token.
+fn read_peers(given: &[String]) -> Result<Vec<(String, String)>> {
+    if given.len() == 1 {
+        return Err("--peer needs at least two users: the check is whether one can read the other's data".into());
+    }
+    let mut peers = Vec::new();
+    for p in given {
+        let (name, file) = p.split_once('=').ok_or_else(|| format!("--peer {p:?}: give NAME=TOKEN_FILE"))?;
+        let plain = !name.is_empty() && name.chars().all(|c| c.is_ascii_alphanumeric() || c == '-' || c == '_');
+        if !plain || peers.iter().any(|(n, _): &(String, String)| n == name) {
+            return Err(format!("--peer {p:?}: each name is letters, digits, '-' or '_', and different"));
+        }
+        let token = fs::read_to_string(file).map_err(|e| format!("could not read {file}: {e}"))?;
+        let token = token.trim().to_string();
+        if token.is_empty() || token.contains(['\n', '\r']) {
+            return Err(format!("{file}: the token must be one non-empty line"));
+        }
+        peers.push((name.to_string(), token));
+    }
+    Ok(peers)
+}
+
+/// The users in the Web Fuzzing Commons form the engine reads.
+fn peer_file(peers: &[(String, String)]) -> String {
+    let auth: Vec<Value> = peers
+        .iter()
+        .map(|(name, token)| json!({"name": name, "fixedHeaders": [{"name": "Authorization", "value": format!("Bearer {token}")}]}))
+        .collect();
+    format!("{:#}\n", json!({"auth": auth}))
+}
+
+fn write_private(path: &Path, body: &str) -> Result<()> {
+    use std::io::Write;
+    use std::os::unix::fs::OpenOptionsExt;
+    let mut f = fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .mode(0o600)
+        .open(path)
+        .map_err(|e| format!("could not write {}: {e}", path.display()))?;
+    f.write_all(body.as_bytes()).map_err(|e| format!("could not write {}: {e}", path.display()))
 }
 
 /// A description can pull parts of itself from an address. That would be a request to a host
@@ -286,7 +483,7 @@ pub fn host_of(url: &str) -> Option<String> {
         return None;
     }
     let (scheme, rest) = url.split_once("://")?;
-    if !scheme.eq_ignore_ascii_case("http") && !scheme.eq_ignore_ascii_case("https") {
+    if !["http", "https", "grpc", "grpcs"].iter().any(|s| scheme.eq_ignore_ascii_case(s)) {
         return None;
     }
     let authority = rest.split(['/', '?', '#']).next()?;
@@ -343,7 +540,7 @@ pub struct Routes {
 /// ponytail: paths, path parameters and "needs a login or not" only. No request or response shapes,
 /// so body fuzzing is blind; pass a real `--spec` when write-method fuzzing matters.
 pub fn routes_to_openapi(routes: &str, methods: &[&str], prefix: &str, skip: &Regex, public: &Regex) -> Routes {
-    let verb = "GET|POST|PUT|PATCH|DELETE";
+    let verb = "GET|HEAD|OPTIONS|POST|PUT|PATCH|DELETE";
     let line = Regex::new(&format!(r"\b((?:{verb})(?:\|(?:{verb}))*)\s+(/\S*)\s+(\S+)#(\S+)")).unwrap();
     let param = Regex::new(r":([A-Za-z_]\w*)").unwrap();
     let mut paths: BTreeMap<String, Map<String, Value>> = BTreeMap::new();
@@ -470,13 +667,79 @@ pub struct Triage {
     pub rate_limited: usize,
 }
 
+/// What each kind of failure is called, how serious it is, what to do, and the weakness it is.
+/// From the engine's list of failure codes; anything else is a medium finding named by its title.
+fn kind_of_failure(id: &str, title: &str) -> (String, Severity, Option<&'static str>, &'static [&'static str]) {
+    let fix_server = "Run the reproduce line and read the server log for the error. Check the input where it arrives \
+                      and answer with a client error for what the operation cannot handle. Keep the request as a test.";
+    let fix_conform = "The answer does not match the API description. Fix the server, or the description if it is \
+                       out of date: clients and every other check rely on it.";
+    match id {
+        "ST101" | "ST102" | "ST113" | "ST119" => {
+            ("server-error".into(), Severity::High, Some(fix_server), &["CWE-755", "CWE-20"])
+        }
+        "ST401" => (
+            "login-not-checked".into(),
+            Severity::High,
+            Some(
+                "Add the login check to this operation, with a test that a request without a login is refused. If \
+                  it is meant to be open, say so in the API description so it stops being reported.",
+            ),
+            &["CWE-306", "OWASP API2:2023 Broken Authentication"],
+        ),
+        "ST402" => (
+            "other-users-data-readable".into(),
+            Severity::High,
+            Some(
+                "Check that the record belongs to the signed-in user before returning it, in the query itself \
+                  (scope it to the user or their organisation), with a test that a second user gets 404.",
+            ),
+            &["CWE-639", "OWASP API1:2023 Broken Object Level Authorization"],
+        ),
+        "ST301" => (
+            "deleted-resource-still-available".into(),
+            Severity::High,
+            Some("A record answered after it was deleted. Make every read honour the deletion, and caches forget it."),
+            &["CWE-672"],
+        ),
+        "ST201" | "ST203" => (
+            slug(title),
+            Severity::Medium,
+            Some(
+                "The server accepted input its own description forbids. Validate it where it arrives and refuse \
+                  it with a client error.",
+            ),
+            &["CWE-20"],
+        ),
+        "ST112" => (
+            "slow-response".into(),
+            Severity::Medium,
+            Some("Find what the slow request does (the query plan, a loop over records) and bound it."),
+            &["CWE-400", "OWASP API4:2023 Unrestricted Resource Consumption"],
+        ),
+        "ST204" | "ST205" => (
+            slug(title),
+            Severity::Medium,
+            Some(
+                "A method the operation does not have should be refused with 405 and an Allow header naming the \
+                  ones it has. Check the router does not send it to another action.",
+            ),
+            &["OWASP API8:2023 Security Misconfiguration"],
+        ),
+        "" => ("failure".into(), Severity::Medium, None, &[]),
+        _ => (slug(title), Severity::Medium, Some(fix_conform), &[]),
+    }
+}
+
 /// One test case can hold several numbered failures; each is judged on its own.
 pub fn triage(cases: &[Case]) -> Triage {
     let numbered = Regex::new(r"(?m)^\d+\. Test Case ID").unwrap();
     let title = Regex::new(r"(?m)^- (ST\d+) ([^\n]+)").unwrap();
-    let status = Regex::new(r"\[(\d{3})\] [^\n:]+").unwrap();
-    let why = Regex::new(r##""exception":\s*"#(?:\\u003c|<)([^"\\>]+)|(Expected [^\n]+)"##).unwrap();
-    let curl = Regex::new(r"curl [^\n]+").unwrap();
+    // An HTTP answer (`[500] Internal Server Error`) or a gRPC status (`UNKNOWN: negative id`).
+    let status = Regex::new(r"\[(\d{3})\] [^\n:]+|(?m)^\s*([A-Z][A-Z_]+): [^\n]+").unwrap();
+    let why = Regex::new(r##""exception":\s*"#(?:\\u003c|<)([^"\\>]+)|(Expected [^\n]+)|(`[^`\n]+` received [^\n]+)"##)
+        .unwrap();
+    let repro = Regex::new(r"(?m)^\s*((?:grpcurl|curl) [^\n]+)").unwrap();
     let method = Regex::new(r"curl -X (\w+)").unwrap();
     let mut t = Triage::default();
     let mut seen = HashSet::new();
@@ -488,11 +751,17 @@ pub fn triage(cases: &[Case]) -> Triage {
             }
             starts.push(failure.len());
             for part in starts.windows(2).map(|w| &failure[w[0]..w[1]]).filter(|p| !p.trim().is_empty()) {
-                let code = status.captures(part).map(|c| c[1].to_string()).unwrap_or_default();
+                let found = status.captures(part);
+                let code = found
+                    .as_ref()
+                    .and_then(|c| c.get(1).or(c.get(2)))
+                    .map(|m| m.as_str().to_string())
+                    .unwrap_or_default();
                 // The fuzzer also probes methods the operation does not have (QUERY, TRACE).
                 // A 501 to one of those is the server being right.
                 let sent = method.captures(part).map(|c| c[1].to_string());
-                if code == "501" && sent.as_deref() != case.name.split(' ').next() {
+                let declared = case.name.split_once(' ').map(|(m, _)| m);
+                if code == "501" && declared.is_some() && sent.as_deref() != declared {
                     t.not_a_method += 1;
                     continue;
                 }
@@ -504,26 +773,22 @@ pub fn triage(cases: &[Case]) -> Triage {
                     Some(c) => (c[1].to_string(), c[2].trim().to_string()),
                     None => (String::new(), "failure".to_string()),
                 };
-                let rule = match id.as_str() {
-                    "ST101" => "server-error".to_string(),
-                    "ST401" => "login-not-checked".to_string(),
-                    _ => slug(&name),
-                };
+                let (rule, severity, fix, refs) = kind_of_failure(&id, &name);
                 if !seen.insert((rule.clone(), case.name.clone(), code.clone())) {
                     continue;
                 }
                 let mut evidence: Vec<String> = Vec::new();
-                evidence.extend(status.find(part).map(|m| m.as_str().to_string()));
-                evidence.extend(why.captures(part).and_then(|c| c.get(1).or(c.get(2))).map(|m| m.as_str().to_string()));
-                evidence.extend(curl.find(part).map(|m| m.as_str().to_string()));
+                evidence.extend(found.map(|m| m[0].trim().to_string()));
+                evidence.extend(
+                    why.captures(part).and_then(|c| c.get(1).or(c.get(2)).or(c.get(3))).map(|m| m.as_str().to_string()),
+                );
+                evidence.extend(repro.captures(part).map(|c| c[1].trim_end_matches("</failure>").to_string()));
                 t.findings.push(Finding {
                     layer: "api",
-                    severity: if matches!(id.as_str(), "ST101" | "ST401") { Severity::High } else { Severity::Medium },
+                    severity,
                     fingerprint: tools::fingerprint(&[&rule, &case.name, &code]),
-                    fix: advice(&rule).map(|(fix, _)| fix.to_string()),
-                    references: advice(&rule)
-                        .map(|(_, refs)| refs.iter().map(|r| r.to_string()).collect())
-                        .unwrap_or_default(),
+                    fix: fix.map(str::to_string),
+                    references: refs.iter().map(|r| r.to_string()).collect(),
                     rule,
                     subject: case.name.clone(),
                     path: None,
@@ -534,24 +799,8 @@ pub fn triage(cases: &[Case]) -> Triage {
             }
         }
     }
+    t.findings.sort_by_key(|f| f.severity);
     t
-}
-
-/// What to do about each kind of API finding, and the weakness it is.
-fn advice(rule: &str) -> Option<(&'static str, &'static [&'static str])> {
-    match rule {
-        "server-error" => Some((
-            "Run the curl line and read the server log for the exception. Check the input where it arrives and answer \
-             4xx for what the operation cannot handle. Keep the request as a test.",
-            &["CWE-755", "CWE-20"],
-        )),
-        "login-not-checked" => Some((
-            "Add the login check to this operation, with a test that a request without a login gets 401. If it is \
-             meant to be open, say so in the API description so it stops being reported.",
-            &["CWE-306", "OWASP API2:2023 Broken Authentication"],
-        )),
-        _ => None,
-    }
 }
 
 fn slug(text: &str) -> String {
@@ -712,6 +961,78 @@ mod tests {
         let r = routes_to_openapi(odd, &["GET"], "/api/", &skip, &public);
         let paths: Vec<_> = r.doc["paths"].as_object().unwrap().keys().cloned().collect();
         assert_eq!((paths, r.ops, r.odd), (vec!["/api/v1/files/{id}.{ext}".to_string()], 1, 3));
+    }
+
+    #[test]
+    fn the_kind_of_api_comes_from_its_address_or_its_description() {
+        assert_eq!(kind_of("grpc://localhost:50051", None, false), Kind::Grpc);
+        assert_eq!(kind_of("http://localhost:50051", Some(Path::new("api.binpb")), false), Kind::Grpc);
+        assert_eq!(kind_of("http://localhost:3000", Some(Path::new("schema.graphql")), false), Kind::GraphQl);
+        assert_eq!(kind_of("http://localhost:3000", None, true), Kind::GraphQl);
+        assert_eq!(kind_of("http://localhost:3000", Some(Path::new("openapi.yaml")), false), Kind::Rest);
+        assert_eq!(host_of("grpcs://localhost:443").as_deref(), Some("localhost"));
+    }
+
+    #[test]
+    fn full_means_every_check_and_phase() {
+        assert_eq!(plan(Kind::Rest, Reach::Full, false), ("all".into(), "examples,coverage,fuzzing,stateful".into()));
+        assert_eq!(plan(Kind::Grpc, Reach::Full, false).1, "coverage,fuzzing,stateful");
+        assert_eq!(
+            plan(Kind::Rest, Reach::Read, false),
+            ("not_a_server_error,ignored_auth".into(), "coverage,fuzzing".into())
+        );
+        assert!(plan(Kind::GraphQl, Reach::Write, true).0.ends_with(",object_level_authorization"));
+    }
+
+    #[test]
+    fn every_kind_of_failure_is_named_ranked_and_explained() {
+        let failure = |body: &str, name: &str| Case { name: name.into(), failures: vec![body.into()], errors: vec![] };
+        let cases = [
+            failure("1. Test Case ID: a\n\n- ST101 Server error\n\nUNKNOWN: Exception calling application: negative id\n\n    <EMPTY>\n\nReproduce with:\n\n    grpcurl -plaintext -H 'authorization: [Filtered]' -d '{\"id\": -1}' localhost:50051 shop.Orders/GetOrder\n", "shop.Orders/GetOrder"),
+            failure("1. Test Case ID: b\n\n- ST113 GraphQL server error\n\n[500] Internal Server Error:\n\nReproduce with:\n\n    curl -X POST -d '{\"query\": \"{ order(id: -1) { id } }\"}' http://localhost:3000/graphql\n", "Query.order"),
+            failure("1. Test Case ID: c\n\n- ST402 Object-level authorization bypass\n\n    `bob` received the `Order` that `alice` owns\n\n    Owner: GET /api/orders/1 as alice -> 200\n", "GET /api/orders/{id}"),
+            failure("1. Test Case ID: d\n\n- ST103 Undocumented status code\n\n[418] I'm a teapot:\n", "GET /api/orders"),
+            failure("1. Test Case ID: e\n\n- ST204 Wrong response to undeclared method\n\n[200] OK:\n\nReproduce with:\n\n    curl -X DELETE http://localhost:3000/api/orders\n", "GET /api/orders"),
+        ];
+        let t = triage(&cases);
+        let got: Vec<_> = t.findings.iter().map(|f| (f.rule.as_str(), f.severity)).collect();
+        assert_eq!(
+            got,
+            [
+                ("server-error", Severity::High),
+                ("server-error", Severity::High),
+                ("other-users-data-readable", Severity::High),
+                ("undocumented-status-code", Severity::Medium),
+                ("wrong-response-to-undeclared-method", Severity::Medium),
+            ]
+        );
+        let grpc = &t.findings[0];
+        assert_eq!(grpc.evidence[0], "UNKNOWN: Exception calling application: negative id");
+        assert!(grpc.evidence[1].starts_with("grpcurl -plaintext"), "{:?}", grpc.evidence);
+        let bola = &t.findings[2];
+        assert_eq!(bola.evidence, ["`bob` received the `Order` that `alice` owns"]);
+        assert!(bola.references.iter().any(|r| r.starts_with("OWASP API1:2023")));
+        assert!(t.findings.iter().all(|f| f.fix.is_some()), "every kind says what to do");
+        // A 200 to an undeclared DELETE is the router doing something; it is kept, not filtered as noise.
+        assert_eq!(t.not_a_method, 0);
+    }
+
+    #[test]
+    fn users_for_the_cross_user_check_are_named_plainly() {
+        let dir = std::env::temp_dir().join(format!("bughunt-peers-{}", std::process::id()));
+        fs::create_dir_all(&dir).unwrap();
+        let (a, b) = (dir.join("a"), dir.join("b"));
+        fs::write(&a, "token-a\n").unwrap();
+        fs::write(&b, "two\nlines").unwrap();
+        let p = |name: &str, f: &Path| format!("{name}={}", f.display());
+        assert_eq!(read_peers(&[p("alice", &a), p("bob", &a)]).unwrap()[1], ("bob".to_string(), "token-a".to_string()));
+        assert!(read_peers(&[p("alice", &a), p("alice", &a)]).unwrap_err().contains("different"));
+        assert!(read_peers(&[p("al ice", &a), p("bob", &a)]).is_err());
+        assert!(read_peers(&[p("alice", &a), p("bob", &b)]).unwrap_err().contains("one non-empty line"));
+        assert!(read_peers(&["alice".into(), p("bob", &a)]).unwrap_err().contains("NAME=TOKEN_FILE"));
+        let file: Value = serde_json::from_str(&peer_file(&[("alice".into(), "x\"y".into())])).unwrap();
+        assert_eq!(file["auth"][0]["fixedHeaders"][0]["value"], "Bearer x\"y");
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
