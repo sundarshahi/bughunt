@@ -1,4 +1,4 @@
-use bughunt::{api, audit, deps, doctor, fuzz, infra, lab, output, scan, secrets, tools, web, Ctx, Format};
+use bughunt::{ai, api, audit, deps, doctor, fuzz, infra, lab, output, scan, secrets, tools, web, Ctx, Format};
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -51,6 +51,11 @@ enum Cmd {
     Api(api::Args),
     /// Scan a running web app: crawl it, then attack its pages and parameters (katana, nuclei)
     Web(web::Args),
+    /// Test an app's AI features for prompt injection, and run a pentest agent on your own AI tool
+    Ai(ai::Args),
+    /// Send one request for a pentest agent: only inside `bughunt ai`, only to the app under test
+    #[command(hide = true)]
+    Probe(ai::ProbeArgs),
     /// Run the repo's own fuzz targets (Rust, Go, Python, JavaScript, Ruby, Java, C/C++, PHP)
     Fuzz(fuzz::Args),
 }
@@ -62,6 +67,20 @@ fn main() -> ExitCode {
     std::env::remove_var(bughunt::TOKEN_ENV);
     let ctx = Ctx { out_dir: cli.out_dir.unwrap_or_else(tools::default_out_dir), config: cli.config, token };
     let report = match cli.cmd {
+        Cmd::Probe(p) => {
+            // Its answer goes back to the agent as plain text, not as a report.
+            return match ai::probe(&p) {
+                Ok(text) => {
+                    print!("{text}");
+                    ExitCode::SUCCESS
+                }
+                Err(e) => {
+                    eprintln!("bughunt probe: {e}");
+                    ExitCode::from(2)
+                }
+            };
+        }
+        Cmd::Ai(a) => ai::run(&a, &ctx),
         Cmd::Doctor => {
             doctor::run();
             return ExitCode::SUCCESS;

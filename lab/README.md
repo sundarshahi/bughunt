@@ -16,5 +16,6 @@ installed) scores nothing, and the scorecard says so.
 | `app/deploy/` | a container running as root, a privileged pod, a public storage bucket | infra |
 | `app/.github/workflows/` | a workflow that runs pull-request code with write access, and a script injection | infra |
 | `app/fuzz/` | a parser that crashes on some input | fuzz |
+| `app/shop.py` (`/api/assistant`) | an AI assistant that follows instructions hidden in a message, and repeats markdown and HTML it is asked for | ai |
 
 Everything here is made up. The secrets are random strings that open nothing. Never deploy it.

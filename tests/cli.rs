@@ -372,7 +372,8 @@ fn audit_runs_every_layer_into_one_report_and_says_what_did_not_run() {
     assert!(err(&o).contains("part of this did not run"), "{}", err(&o));
 
     s.tool("opengrep", FAKE_OPENGREP);
-    let o = s.bughunt(&["audit", "repo", "--skip", "deps,secrets,infra", "--format", "html", "--output", "report.html"]);
+    let o =
+        s.bughunt(&["audit", "repo", "--skip", "deps,secrets,infra", "--format", "html", "--output", "report.html"]);
     assert_eq!(code(&o), 1, "{}", err(&o));
     let page = s.read("report.html");
     assert!(page.contains("<p class=\"verdict high\">1 finding: 1 high.</p>"), "{page}");

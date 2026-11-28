@@ -3,6 +3,7 @@
 //! The library is what the `bughunt` program is made of. It is public so the fuzz targets in `fuzz/`
 //! can reach it; it is not a stable API.
 
+pub mod ai;
 pub mod api;
 pub mod audit;
 pub mod config;

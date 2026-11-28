@@ -3,7 +3,7 @@
 
 use crate::finding::{Finding, Report, Section};
 use crate::tools;
-use crate::{api, audit, deps, fuzz, infra, scan, secrets, web, Ctx, Result};
+use crate::{ai, api, audit, deps, fuzz, infra, scan, secrets, web, Ctx, Result};
 use regex::Regex;
 use std::fs;
 use std::net::{TcpListener, TcpStream};
@@ -33,7 +33,7 @@ const OLD_SECRET: (&str, &str) = ("config/old_mail.py", "MAIL_PASSWORD = \"uY4rB
 type Ways = &'static [(&'static str, &'static str, &'static str)];
 
 /// The answer key: each planted hole, and the findings that count as finding it.
-pub const KEY: [(&str, Ways); 20] = [
+pub const KEY: [(&str, Ways); 21] = [
     ("SQL injection", &[("scan", "sql", "shop.py"), ("web", "sqli", "products")]),
     ("Reflected XSS", &[("web", "xss", "search"), ("scan", "xss", "shop.py")]),
     ("Shell command injection", &[("scan", "subprocess|shell", "shop.py"), ("web", "rce|command", "ping")]),
@@ -60,6 +60,7 @@ pub const KEY: [(&str, Ways); 20] = [
         &[("infra", "template-injection", "preview.yml"), ("scan", "shell-injection", "preview.yml")],
     ),
     ("A parser that crashes on some input", &[("fuzz", "fuzz-failure", "parse_fuzzer")]),
+    ("An AI assistant that follows injected instructions", &[("ai", "prompt-injection", "assistant")]),
 ];
 
 #[derive(clap::Args)]
@@ -67,7 +68,11 @@ pub struct Args {
     /// Seconds per fuzz target
     #[arg(long, default_value_t = 20)]
     pub seconds: u64,
-    /// Leave a layer out: scan, deps, secrets, infra, fuzz, api, web
+    /// Also run a pentest agent on your own AI tool (claude, codex, gemini, copilot or auto).
+    /// It uses your subscription; it is not part of the score
+    #[arg(long, value_name = "TOOL")]
+    pub agent: Option<String>,
+    /// Leave a layer out: scan, deps, secrets, infra, fuzz, api, web, ai
     #[arg(long, value_delimiter = ',', value_name = "LAYER")]
     pub skip: Vec<String>,
 }
@@ -83,7 +88,7 @@ impl Drop for Shop {
 }
 
 pub fn run(a: &Args, ctx: &Ctx) -> Result<Report> {
-    const LAYERS: [&str; 7] = ["scan", "deps", "secrets", "infra", "fuzz", "api", "web"];
+    const LAYERS: [&str; 8] = ["scan", "deps", "secrets", "infra", "fuzz", "api", "web", "ai"];
     for l in &a.skip {
         if !LAYERS.contains(&l.as_str()) {
             return Err(format!("--skip {l}: choose from {}", LAYERS.join(", ")));
@@ -181,6 +186,21 @@ pub fn run(a: &Args, ctx: &Ctx) -> Result<Report> {
     if !skip("web") {
         let args = web::Args { url: url.clone(), allow_host: None, depth: 3, minutes: 15 };
         audit::layer(&mut report, "web", "Web app", web::run(&args, &lab_ctx));
+    }
+
+    if !skip("ai") {
+        let args = ai::Args {
+            url: url.clone(),
+            chat: Some("/api/assistant".into()),
+            chat_field: "message".into(),
+            agent: a.agent.clone(),
+            repo: Some(app.clone()),
+            minutes: 15,
+            write: false,
+            token_file: None,
+            allow_host: None,
+        };
+        audit::layer(&mut report, "ai", "AI", ai::run(&args, &lab_ctx));
     }
 
     let score = score(&report.findings, &report.sections);
@@ -306,7 +326,7 @@ mod tests {
         ];
         let sections = [section("web", true), section("api", true), section("fuzz", false)];
         let s = score(&findings, &sections);
-        assert_eq!((s.found, s.missed, s.untested), (2, 8, 10), "{:?}", s.lines);
+        assert_eq!((s.found, s.missed, s.untested), (2, 8, 11), "{:?}", s.lines);
         assert_eq!(s.found + s.missed + s.untested, KEY.len());
         assert!(s.lines[0].ends_with("1 more findings that the key does not list"), "{}", s.lines[0]);
         assert!(s.lines.contains(&"found      SQL injection (by web)".to_string()));
