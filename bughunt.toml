@@ -3,6 +3,8 @@
 
 [scan]
 ignore_paths = ["^examples/", "^lab/"]
+# Reviewed: the made-up key in the test that proves secrets are masked (src/scan.rs).
+baseline = "bughunt-baseline.json"
 
 [fuzz]
 ignore_paths = ["^examples/", "^lab/"]
