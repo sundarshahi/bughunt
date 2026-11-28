@@ -41,7 +41,7 @@ java_classpath = [&quot;build/classes&quot;]
 
 [[fuzz.target]]
 name = &quot;decode&quot;
-run = [&quot;sh&quot;, &quot;fuzz/run_decode.sh&quot;, &quot;{{seconds}}&quot;, &quot;{{corpus}}&quot;]</code></pre>
+run = [&quot;sh&quot;, &quot;fuzz/run_decode.sh&quot;, &quot;{seconds}&quot;, &quot;{corpus}&quot;]</code></pre>
 <p>Every key is optional. A misspelt key stops the run with an error naming it, so a typo cannot silently do nothing.</p>
 <h2><code>[scan]</code></h2>
 <div class="table-scroll"><table>

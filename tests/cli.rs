@@ -26,6 +26,8 @@ EOF
 
 const FAKE_UVX: &str = r#"#!/bin/sh
 dir=$(dirname "$0")/..
+dir=$(cd "$dir" && pwd -P)
+pwd -P > "$dir/cwd.txt"
 printf '%s\n' "$@" > "$dir/argv.txt"
 printf '%s' "$BUGHUNT_TOKEN" > "$dir/env.txt"
 env | grep -i proxy | sort > "$dir/proxy.txt"
@@ -444,7 +446,7 @@ fn a_read_only_run_cannot_be_turned_into_writes_or_sent_elsewhere() {
     assert!(argv.starts_with("--quiet\nschemathesis@"), "a pinned version: {argv}");
     assert!(fs::read_to_string(&ours).unwrap().contains("[phases.coverage]\nunexpected-methods = []"));
     // A proxy in the environment would carry every request, and the token, to another host.
-    assert_eq!(s.read("proxy.txt"), "NO_PROXY=localhost\nno_proxy=localhost\n");
+    assert_eq!(s.read("proxy.txt"), "NO_PROXY=localhost\nno_grpc_proxy=localhost\nno_proxy=localhost\n");
 
     let o = s.bughunt(&[&LOCAL[..], &["spec.json", "--write"]].concat());
     assert_eq!(code(&o), 1);
@@ -520,4 +522,93 @@ fn an_api_run_that_could_not_test_is_never_a_clean_result() {
     assert_eq!(code(&o), 2, "{text}");
     assert!(text.contains("2 operations tested"), "{text}");
     assert!(text.contains("did not run: 1 of 3 operations could not be tested\n  GET /api/a: Network Error"), "{text}");
+}
+
+#[test]
+fn full_sends_everything_and_says_so_while_the_default_stays_read_only() {
+    let s = Sandbox::new("api-full");
+    s.tool("uvx", FAKE_UVX);
+    let ours = s.root.join("out/api-localhost/schemathesis.toml");
+    let o = s.bughunt(&[&LOCAL[..], &["spec.json"]].concat());
+    assert!(out(&o).contains("read-only: GET only"), "{}", out(&o));
+    let argv = s.read("argv.txt");
+    assert!(argv.contains("--checks\nnot_a_server_error,ignored_auth\n--phases\ncoverage,fuzzing\n"), "{argv}");
+
+    let o = s.bughunt(&[&LOCAL[..], &["spec.json", "--full"]].concat());
+    assert_eq!(code(&o), 1, "{}", err(&o));
+    assert!(out(&o).contains("== ") || out(&o).contains("full: every method"), "{}", out(&o));
+    let argv = s.read("argv.txt");
+    assert!(argv.contains("--checks\nall\n--phases\nexamples,coverage,fuzzing,stateful\n"), "{argv}");
+    // The engine runs in bughunt's output folder, so what it keeps lands there, not in the repo.
+    assert_eq!(s.read("cwd.txt"), format!("{}\n", s.root.join("out/api-localhost").display()));
+    assert!(!argv.contains("--include-method"), "{argv}");
+    assert!(!fs::read_to_string(&ours).unwrap().contains("unexpected-methods"), "every method is probed");
+}
+
+#[test]
+fn graphql_reads_only_queries_unless_told_to_write() {
+    let s = Sandbox::new("api-graphql");
+    s.tool("uvx", FAKE_UVX);
+    let o = s.bughunt(&["api", "--url", "http://localhost:3000", "--graphql", "/graphql"]);
+    assert_eq!(code(&o), 1, "{}", err(&o));
+    assert!(out(&o).contains("read-only: queries only, no mutations"), "{}", out(&o));
+    let argv = s.read("argv.txt");
+    assert!(
+        argv.contains("run\nhttp://localhost:3000/graphql\n--checks"),
+        "the schema is read from the endpoint: {argv}"
+    );
+    assert!(argv.contains("--include-name-regex\n^Query\\.\n") && !argv.contains("--include-method"), "{argv}");
+
+    s.bughunt(&["api", "--url", "http://localhost:3000", "--graphql", "/graphql", "--write"]);
+    assert!(!s.read("argv.txt").contains("--include-name-regex"), "mutations too");
+    // The endpoint is a path on the address the guard checked, never another address.
+    for elsewhere in ["https://example.com/graphql", "//example.com/graphql", "graphql"] {
+        let o = s.bughunt(&["api", "--url", "http://localhost:3000", "--graphql", elsewhere]);
+        assert_eq!(code(&o), 2, "{elsewhere}");
+    }
+}
+
+#[test]
+fn grpc_is_never_called_read_only_and_keeps_to_this_machine() {
+    let s = Sandbox::new("api-grpc");
+    s.tool("uvx", FAKE_UVX);
+    let o = s.bughunt(&["api", "--url", "grpc://localhost:50051"]);
+    assert_eq!(code(&o), 2);
+    assert!(err(&o).contains("gRPC has no way to tell a read from a write"), "{}", err(&o));
+    assert_eq!(s.read("argv.txt"), "");
+    let o = s.bughunt(&["api", "--url", "grpc://example.com:50051", "--write"]);
+    assert_eq!(code(&o), 2);
+    assert!(err(&o).contains("refusing example.com"), "{}", err(&o));
+
+    let o = s.bughunt(&["api", "--url", "grpc://localhost:50051", "--write"]);
+    assert_eq!(code(&o), 1, "{}", err(&o));
+    let argv = s.read("argv.txt");
+    assert!(argv.starts_with("--quiet\n--python\n3.13\n--from\nschemathesis[grpc]==4.34.4\nschemathesis\n"), "{argv}");
+    assert!(argv.contains("run\ngrpc://localhost:50051\n--checks") && !argv.contains("--url"), "reflection: {argv}");
+}
+
+#[test]
+fn two_users_are_checked_against_each_other_and_their_tokens_stay_private() {
+    let s = Sandbox::new("api-peers");
+    s.tool("uvx", &FAKE_UVX.replace(
+        "printf '%s' \"$BUGHUNT_TOKEN\" > \"$dir/env.txt\"",
+        "printf '%s' \"$BUGHUNT_TOKEN\" > \"$dir/env.txt\"\ncfg=$(sed -n 's/^path = \"\\(.*\\)\"/\\1/p' \"$4\"); [ -n \"$cfg\" ] && { cp \"$cfg\" \"$dir/users.seen\"; ls -l \"$cfg\" | cut -c1-10 > \"$dir/users.mode\"; }",
+    ));
+    s.write("alice.token", "alice-made-up-token\n");
+    s.write("bob.token", "bob-made-up-token\n");
+    let o = s.bughunt(&[&LOCAL[..], &["spec.json", "--peer", "alice=alice.token", "--peer", "bob=bob.token"]].concat());
+    assert_eq!(code(&o), 1, "{}", err(&o));
+    let argv = s.read("argv.txt");
+    assert!(argv.contains("not_a_server_error,ignored_auth,object_level_authorization"), "{argv}");
+    assert!(!argv.contains("made-up-token"), "{argv}");
+    let seen = s.read("users.seen");
+    assert!(seen.contains("\"name\": \"alice\"") && seen.contains("Bearer bob-made-up-token"), "{seen}");
+    assert_eq!(s.read("users.mode"), "-rw-------\n", "only this account can read it");
+    assert!(!s.root.join("out/api-localhost/users.json").exists(), "removed after the run");
+    let settings = s.read("out/api-localhost/schemathesis.toml");
+    assert!(settings.contains("peers = [\"alice\", \"bob\"]") && !settings.contains("made-up"), "{settings}");
+
+    let o = s.bughunt(&[&LOCAL[..], &["spec.json", "--peer", "alice=alice.token"]].concat());
+    assert_eq!(code(&o), 2);
+    assert!(err(&o).contains("at least two users"), "{}", err(&o));
 }

@@ -28,6 +28,8 @@ Found by an independent review of 0.2.0 and by running bughunt on itself.
 - **`install.sh` let the checksum file choose which file was checked.** It compares the two hashes
   itself now.
 - The release workflow's build jobs can no longer write to the repository.
+- `api` left the engine's own cache (`.schemathesis/`) in the folder it was run from. The engine now
+  runs in bughunt's output folder.
 
 ### "Could not run" was sometimes reported as "nothing found"
 
@@ -39,6 +41,19 @@ Found by an independent review of 0.2.0 and by running bughunt on itself.
 
 ### New
 
+- **`api` attacks REST, GraphQL and gRPC.** GraphQL with `--graphql /path` (the schema is read from the
+  server) or a `.graphql` file; gRPC with a `grpc://` address (the server describes itself) or a
+  descriptor set. Streaming gRPC calls and WebSockets are not tested.
+- **`api --full`**: every method the description lists, probes with the ones it does not (QUERY,
+  OPTIONS, TRACE and the rest), every check, and every phase including multi-step sequences such as
+  create, read, delete. It changes data, so it is for a throwaway database only.
+- **`api --peer alice=a.token --peer bob=b.token`**: checks that no user can read another user's
+  records (OWASP API1). It repeats only reads, so it works on read-only runs too.
+- Every kind of failure the engine reports is named, ranked and explained: server errors, missing
+  login checks, another user's data, deleted records still readable, invalid input accepted, slow
+  answers, wrong answers to undeclared methods, answers that break the description.
+- Read-only means queries only for GraphQL. gRPC cannot tell a read from a write, so it needs
+  `--write` or `--full`.
 - **Fuzz runners for Python (Atheris), JavaScript and TypeScript (Jazzer.js), Ruby (Ruzzy), Java
   (Jazzer), C and C++ (libFuzzer) and PHP (PHP-Fuzzer)**, beside Rust and Go. A repo with targets
   in several languages has all of them run.

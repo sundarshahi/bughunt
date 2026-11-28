@@ -1,0 +1,5 @@
+syntax = "proto3";
+package shop;
+message GetOrderRequest { int32 id = 1; }
+message Order { int32 id = 1; string owner = 2; }
+service Orders { rpc GetOrder(GetOrderRequest) returns (Order); }

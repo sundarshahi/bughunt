@@ -62,6 +62,17 @@ jobs:
             echo "a checksum for another file was accepted" >&2; exit 1
           fi
 
+  # The API layer against real REST, GraphQL and gRPC servers that write down every request:
+  # each mode must send only what it says, and find the planted bug.
+  api:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo build --release --locked
+      - uses: astral-sh/setup-uv@v7
+      - run: BUGHUNT=target/release/bughunt sh tests/e2e-api.sh
+
   # Each language's runner against its real fuzzer: the example's sound target must come out
   # clean and its planted bug must be found.
   runners:
