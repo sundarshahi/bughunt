@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Attack an API — bughunt api</title>
-<meta name="description" content="bughunt api sends thousands of generated requests to a running API on your machine and reports crashes and endpoints that skip the login check.">
+<meta name="description" content="bughunt api attacks a running REST, GraphQL or gRPC API with thousands of generated requests: crashes, missing login checks, one user reading another&#x27;s data, and with --full every method, check and multi-step sequence.">
 <link rel="canonical" href="https://sundarshahi.github.io/bughunt/api.html">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
@@ -12,7 +12,7 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="bughunt">
 <meta property="og:title" content="Attack an API — bughunt api">
-<meta property="og:description" content="bughunt api sends thousands of generated requests to a running API on your machine and reports crashes and endpoints that skip the login check.">
+<meta property="og:description" content="bughunt api attacks a running REST, GraphQL or gRPC API with thousands of generated requests: crashes, missing login checks, one user reading another&#x27;s data, and with --full every method, check and multi-step sequence.">
 <meta property="og:url" content="https://sundarshahi.github.io/bughunt/api.html">
 <meta name="twitter:card" content="summary">
 </head>
@@ -22,29 +22,60 @@
 <main id="main"><div class="wrap doc"><aside><h2>Docs</h2><nav aria-label="Docs"><a href="install.html">Install</a><a href="scan.html">Read the code</a><a href="api.html" aria-current="page">Attack an API</a><a href="fuzz.html">Fuzz</a><a href="reports.html">Reports</a><a href="ci.html">Use in CI</a><a href="settings.html">Settings</a><a href="safety.html">Safety</a><a href="found.html">What it has found</a></nav></aside><article>
 
 <h1>Attack an API</h1>
-<p class="lede"><code>bughunt api</code> sends thousands of generated requests to a running API and reports the ones that crash it or get in without a login.</p>
+<p class="lede"><code>bughunt api</code> sends thousands of generated requests to a running REST, GraphQL or gRPC API and reports the ones that crash it, get in without a login, or let one user read another's data.</p>
 <div class="note warn"><p><strong>Run it against your own machine or a test environment, never production.</strong> It sends malformed input on purpose. bughunt refuses any address that is not this machine unless you name one with <code>--allow-host</code>.</p></div>
 <h2>Run it</h2>
-<p>Start your app locally, then give bughunt its address and a description of the API.</p>
-<pre><code>bughunt api --url http://localhost:3000 --spec openapi.json --token-file token</code></pre>
-<h3>No OpenAPI file? Use the routes</h3>
-<p>For a Rails app, bughunt builds a minimal description from the routes listing:</p>
-<pre><code>bin/rails routes &gt; routes.txt
-bughunt api --url http://localhost:3000 --rails-routes routes.txt --token-file token</code></pre>
-<p>That description has paths and whether each needs a login, but no request shapes, so it is best for reads. Pass a real <code>--spec</code> when you want writes fuzzed well.</p>
+<p>Start your app locally, then tell bughunt where it is and how it is described.</p>
+<pre><code># REST, from an OpenAPI file
+bughunt api --url http://localhost:3000 --spec openapi.json --token-file token
+
+# REST, from a Rails app&#x27;s routes
+bin/rails routes &gt; routes.txt
+bughunt api --url http://localhost:3000 --rails-routes routes.txt --token-file token
+
+# GraphQL: the schema is read from the endpoint (or give a .graphql file with --spec)
+bughunt api --url http://localhost:3000 --graphql /graphql --token-file token
+
+# gRPC: the server describes itself through reflection (or give a descriptor set with --spec)
+bughunt api --url grpc://localhost:50051 --write</code></pre>
+<p>The description is read again on every run, so endpoints added since the last run are covered without any setting.</p>
 <h3>The login token</h3>
-<p>Put a test user's token in a file and pass <code>--token-file</code>, or set <code>BUGHUNT_TOKEN</code>. It is sent as <code>Authorization: Bearer …</code>. bughunt hands it over through the environment: it never appears on a command line, in the log or in the report.</p>
+<p>Put a test user's token in a file and pass <code>--token-file</code>, or set <code>BUGHUNT_TOKEN</code>. It is sent as <code>Authorization: Bearer …</code>, or as call metadata for gRPC. It never appears on a command line, in the log or in the report.</p>
+<h2 id="reach">How far a run goes</h2>
+<p>The first line of every report says which of these it was.</p>
+<div class="table-scroll"><table>
+<thead><tr><th></th><th>REST</th><th>GraphQL</th><th>gRPC</th></tr></thead>
+<tbody>
+<tr><td>default</td><td>GET only; no probing with methods a path does not list</td><td>queries only, no mutations</td><td>refused: no way to tell a read from a write</td></tr>
+<tr><td><code>--write</code></td><td>every listed method, plus probes with unlisted ones (QUERY, OPTIONS, TRACE, …)</td><td>queries and mutations</td><td>every method</td></tr>
+<tr><td><code>--full</code></td><td colspan="3"><code>--write</code>, plus every check and every phase, including multi-step sequences such as create, read, delete</td></tr>
+</tbody></table></div>
+<div class="note warn"><p><code>--write</code> and <code>--full</code> create, change and delete records. Use them only against a database you can throw away.</p></div>
+<p>Each of these is proven on every change against test servers that write down every request they receive: a read-only REST run must send GET and nothing else, a read-only GraphQL run no mutation, and <code>--full</code> every method.</p>
+<h2 id="peers">One user reading another's data</h2>
+<p>The most common serious hole in an API is a record that any signed-in user can read by changing an id in the address (OWASP API1). One login cannot find it. Give two or more:</p>
+<pre><code>bughunt api --url http://localhost:3000 --spec openapi.json \
+  --peer alice=alice.token --peer bob=bob.token</code></pre>
+<pre><code>HIGH other-users-data-readable   GET /api/orders/{id}  | [200] OK
+     `bob` received the `Order` that `alice` owns
+     curl -X GET -H &#x27;Authorization: [Filtered]&#x27; http://localhost:3000/api/orders/1
+     fix: Check that the record belongs to the signed-in user before returning it, in the query itself
+          (scope it to the user or their organisation), with a test that a second user gets 404.</code></pre>
+<p>When one user reads a record of their own, it is read again as each other user. Only reads are repeated, so this works on a read-only run. It needs a way to tell whose a record is: a list that shows each user their own, or (with <code>--write</code>) records the users create.</p>
 <h2>What it reports</h2>
-<pre><code>HIGH login-not-checked    GET /api/reports  | [200] OK
-     Expected 401 or 403, got `200 OK` for `GET /api/reports`
-     curl -X GET http://localhost:3000/api/reports
-HIGH server-error         GET /api/items/{id}  | [500] Internal Server Error
-     curl -X GET -H &#x27;Authorization: [Filtered]&#x27; http://localhost:3000/api/items/%E5%BC%898</code></pre>
-<ul>
-<li><strong>server-error</strong>: the server answered 5xx to a request it should have handled or refused.</li>
-<li><strong>login-not-checked</strong>: an operation that needs a login answered without one.</li>
-</ul>
-<p>Each finding comes with the <code>curl</code> command that reproduces it and what to do about it.</p>
+<div class="table-scroll"><table>
+<thead><tr><th>Finding</th><th>Means</th><th>When</th></tr></thead>
+<tbody>
+<tr><td><strong>server-error</strong> (high)</td><td>A 5xx answer, a GraphQL error, or a gRPC <code>INTERNAL</code>/<code>UNKNOWN</code>, to a request it should have handled or refused.</td><td>always</td></tr>
+<tr><td><strong>login-not-checked</strong> (high)</td><td>An operation that needs a login answered without one.</td><td>always</td></tr>
+<tr><td><strong>other-users-data-readable</strong> (high)</td><td>One user received another user's record.</td><td>with <code>--peer</code></td></tr>
+<tr><td><strong>deleted-resource-still-available</strong> (high)</td><td>A record answered after it was deleted.</td><td><code>--full</code></td></tr>
+<tr><td>schema-violating-request-accepted</td><td>Input the description forbids was accepted.</td><td><code>--full</code></td></tr>
+<tr><td>wrong-response-to-undeclared-method</td><td>A method the operation does not have was not refused with 405.</td><td><code>--full</code></td></tr>
+<tr><td>slow-response</td><td>An answer took longer than the limit you set with <code>-- --max-response-time</code>.</td><td><code>--full</code></td></tr>
+<tr><td>answers that break the description</td><td>A status code, header, content type or body the description does not allow.</td><td><code>--full</code></td></tr>
+</tbody></table></div>
+<p>Each finding comes with the command that reproduces it (<code>curl</code>, or <code>grpcurl</code> for gRPC), what to do about it, and its weakness ids.</p>
 <p>If an operation could not be tested at all (the server did not answer, the description is broken), it is listed as not tested and the run ends with exit status 2. That is never counted as clean.</p>
 <h2 id="coverage">Read the first lines before you celebrate</h2>
 <pre><code>120 operations tested with 1,430 generated cases
@@ -54,30 +85,30 @@ HIGH server-error         GET /api/items/{id}  | [500] Internal Server Error
 <p><strong>"No failures" is not "the API is clean".</strong> A generated id rarely matches a real record, so an endpoint that looks things up may never get past "not found". To reach more:</p>
 <ul>
 <li>fill the test database with records;</li>
-<li>use a login with wider permissions, or run once per kind of user;</li>
-<li>pass a real OpenAPI file with examples.</li>
+<li>use a login with wider permissions, or give several with <code>--peer</code>;</li>
+<li>pass a real description with examples, and run <code>--full</code> on a throwaway database, where multi-step sequences create the records later steps read.</li>
 </ul>
 <h2>What it leaves out</h2>
 <ul>
-<li>With <code>--write</code>, a 501 answer to an HTTP method the operation does not have. Refusing a made-up method is correct.</li>
+<li>A 501 answer to an HTTP method the operation does not have. Refusing a made-up method is correct.</li>
 <li>A 429 answer. A rate-limited check proves nothing. The report counts them; slow the run down with <code>-- --rate-limit 400/m</code>.</li>
+<li>WebSockets and streaming gRPC calls: the engine does not test them.</li>
 </ul>
-<h2>Writes</h2>
-<p>By default only GET is sent, and nothing else: the usual probing of every path with the methods it does not list is switched off, so a read-only run sends no DELETE or POST. To also send POST, PUT, PATCH and DELETE:</p>
-<pre><code>bughunt api --url http://localhost:3000 --spec openapi.json --write</code></pre>
-<div class="note warn"><p>Use <code>--write</code> only against a database you can throw away. It creates, changes and deletes records.</p></div>
 <h2>Options</h2>
 <div class="table-scroll"><table>
 <thead><tr><th>Option</th><th>What it does</th></tr></thead>
 <tbody>
-<tr><td><code>--url URL</code></td><td>Where the app is running.</td></tr>
-<tr><td><code>--spec FILE</code></td><td>An OpenAPI file that describes the API.</td></tr>
-<tr><td><code>--rails-routes FILE</code></td><td>Output of <code>bin/rails routes</code>, used instead of a spec.</td></tr>
+<tr><td><code>--url URL</code></td><td>Where the API is running: <code>http(s)://</code>, or <code>grpc(s)://</code> for gRPC.</td></tr>
+<tr><td><code>--spec FILE</code></td><td>A description: OpenAPI (<code>.json</code>, <code>.yaml</code>), GraphQL (<code>.graphql</code>) or gRPC (<code>.binpb</code>, <code>.pb</code>, <code>.protoset</code>).</td></tr>
+<tr><td><code>--rails-routes FILE</code></td><td>Output of <code>bin/rails routes</code>, used instead of a description.</td></tr>
+<tr><td><code>--graphql PATH</code></td><td>A GraphQL endpoint on <code>--url</code>; its schema is read from the server.</td></tr>
 <tr><td><code>--token-file FILE</code></td><td>A test user's login token.</td></tr>
+<tr><td><code>--peer NAME=FILE</code></td><td>One of two or more users, to check none can read another's data.</td></tr>
 <tr><td><code>--examples N</code></td><td>Generated requests per operation (default 8).</td></tr>
-<tr><td><code>--write</code></td><td>Also send requests that change data.</td></tr>
+<tr><td><code>--write</code></td><td>Also send every method or mutation that changes data.</td></tr>
+<tr><td><code>--full</code></td><td>Every method, every check, every phase.</td></tr>
 <tr><td><code>--allow-host HOST</code></td><td>Allow one host that is not this machine.</td></tr>
-<tr><td><code>-- …</code></td><td>Flags for Schemathesis that pace or narrow the run, such as <code>--rate-limit</code>, <code>--exclude-path-regex</code> and <code>--workers</code>. Flags that would change the address, the methods or the headers are refused.</td></tr>
+<tr><td><code>-- …</code></td><td>Flags for Schemathesis that pace or narrow the run, such as <code>--rate-limit</code>, <code>--max-time</code>, <code>--exclude-path-regex</code> and <code>--workers</code>. Flags that would change the address, the methods or the headers are refused.</td></tr>
 </tbody></table></div>
 
 </article></div></main>

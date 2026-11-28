@@ -35,6 +35,18 @@ pub struct Args {
     /// File holding a test user's login token (or set BUGHUNT_TOKEN)
     #[arg(long, value_name = "FILE", requires = "url")]
     pub token_file: Option<PathBuf>,
+    /// A GraphQL API: the path of its endpoint on --url
+    #[arg(long, value_name = "PATH", requires = "url")]
+    pub graphql: Option<String>,
+    /// Two or more users, as NAME=TOKEN_FILE: checks that none can read another's data
+    #[arg(long, value_name = "NAME=FILE", requires = "url")]
+    pub peer: Vec<String>,
+    /// Also send every method that changes data: only against a throwaway database
+    #[arg(long, requires = "url")]
+    pub write: bool,
+    /// Every method, check and phase against the API: only against a throwaway database
+    #[arg(long, requires = "url")]
+    pub full: bool,
     /// Allow one API host that is not this machine: a test environment you own, never production
     #[arg(long, value_name = "HOST", requires = "url")]
     pub allow_host: Option<String>,
@@ -73,9 +85,12 @@ pub fn run(a: &Args, ctx: &Ctx) -> Result<Report> {
             url: url.clone(),
             spec: a.spec.clone(),
             rails_routes: a.rails_routes.clone(),
+            graphql: a.graphql.clone(),
             token_file: a.token_file.clone(),
+            peer: a.peer.clone(),
             examples: 8,
-            write: false,
+            write: a.write,
+            full: a.full,
             allow_host: a.allow_host.clone(),
             extra: Vec::new(),
         };
