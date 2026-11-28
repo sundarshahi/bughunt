@@ -36,10 +36,14 @@ jobs:
           name=bughunt-${{ matrix.target }}.tar.gz
           tar -czf "$name" -C "target/${{ matrix.target }}/release" bughunt
           shasum -a 256 "$name" > "$name.sha256"
+      # Only the two files made here: the checkout has other files whose names start with bughunt-.
       - uses: actions/upload-artifact@v7
         with:
           name: ${{ matrix.target }}
-          path: bughunt-*
+          path: |
+            bughunt-${{ matrix.target }}.tar.gz
+            bughunt-${{ matrix.target }}.tar.gz.sha256
+          if-no-files-found: error
 
   publish:
     needs: build
@@ -50,6 +54,6 @@ jobs:
       - uses: actions/download-artifact@v8
         with:
           merge-multiple: true
-      - run: gh release create "$GITHUB_REF_NAME" bughunt-* --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
+      - run: gh release create "$GITHUB_REF_NAME" bughunt-*.tar.gz bughunt-*.tar.gz.sha256 --repo "$GITHUB_REPOSITORY" --title "$GITHUB_REF_NAME" --generate-notes
         env:
           GH_TOKEN: ${{ github.token }}
