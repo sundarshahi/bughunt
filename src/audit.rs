@@ -1,6 +1,7 @@
 //! `bughunt audit`: every layer that can run on a repo, as one report.
 
 use crate::finding::Report;
+use crate::progress::{self, Step};
 use crate::{api, deps, fuzz, infra, scan, secrets, tools, web, Ctx, Result};
 use std::path::PathBuf;
 
@@ -73,6 +74,7 @@ pub fn run(a: &Args, ctx: &Ctx) -> Result<Report> {
     let name = tools::dir_name(&repo);
     let mut report = Report::new("audit", name.clone(), ctx.out_dir.join(&name).display().to_string());
 
+    let mut steps: Vec<Step> = Vec::new();
     if !skipped("scan") {
         let args = scan::Args {
             repo: repo.clone(),
@@ -83,22 +85,23 @@ pub fn run(a: &Args, ctx: &Ctx) -> Result<Report> {
             baseline: a.baseline.clone(),
             update_baseline: false,
         };
-        layer(&mut report, "scan", "Read the code", scan::run(&args, ctx));
+        steps.push(("scan", "Read the code", Box::new(move || scan::run(&args, ctx))));
     }
     if !skipped("deps") {
         let args = deps::Args { repo: repo.clone(), offline: a.offline };
-        layer(&mut report, "deps", "Known-vulnerable packages", deps::run(&args, ctx));
+        steps.push(("deps", "Known-vulnerable packages", Box::new(move || deps::run(&args, ctx))));
     }
     if !skipped("secrets") {
         let args = secrets::Args { repo: repo.clone(), no_history: false };
-        layer(&mut report, "secrets", "Leaked secrets", secrets::run(&args, ctx));
+        steps.push(("secrets", "Leaked secrets", Box::new(move || secrets::run(&args, ctx))));
     }
     if !skipped("infra") {
-        layer(&mut report, "infra", "Infrastructure", infra::run(&infra::Args { repo: repo.clone() }, ctx));
+        let args = infra::Args { repo: repo.clone() };
+        steps.push(("infra", "Infrastructure", Box::new(move || infra::run(&args, ctx))));
     }
     if !skipped("fuzz") {
         let args = fuzz::Args { repo: repo.clone(), seconds: a.seconds, only: Vec::new() };
-        layer(&mut report, "fuzz", "Fuzz", fuzz::run(&args, ctx));
+        steps.push(("fuzz", "Fuzz", Box::new(move || fuzz::run(&args, ctx))));
     }
     if let Some(url) = &a.url {
         let args = api::Args {
@@ -114,12 +117,13 @@ pub fn run(a: &Args, ctx: &Ctx) -> Result<Report> {
             allow_host: a.allow_host.clone(),
             extra: Vec::new(),
         };
-        layer(&mut report, "api", "Attack the API", api::run(&args, ctx));
+        steps.push(("api", "Attack the API", Box::new(move || api::run(&args, ctx))));
     }
     if let Some(url) = &a.web {
         let args = web::Args { url: url.clone(), allow_host: a.allow_host.clone(), depth: 3, minutes: 30 };
-        layer(&mut report, "web", "Web app", web::run(&args, ctx));
+        steps.push(("web", "Web app", Box::new(move || web::run(&args, ctx))));
     }
+    progress::run_steps(&mut report, steps);
     Ok(report)
 }
 

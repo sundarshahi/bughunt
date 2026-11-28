@@ -2,8 +2,9 @@
 //! against an answer key of what is planted in it. The honest measure of what bughunt catches.
 
 use crate::finding::{Finding, Report, Section};
+use crate::progress::{self, Step};
 use crate::tools;
-use crate::{ai, api, audit, deps, fuzz, infra, scan, secrets, web, Ctx, Result};
+use crate::{ai, api, deps, fuzz, infra, scan, secrets, web, Ctx, Result};
 use regex::Regex;
 use std::fs;
 use std::net::{TcpListener, TcpStream};
@@ -129,6 +130,8 @@ pub fn run(a: &Args, ctx: &Ctx) -> Result<Report> {
 
     let mut report = Report::new("lab", "bughunt lab".into(), root.display().to_string());
     let lab_ctx = Ctx { out_dir: root.join("out"), config: None, token: None };
+    let mut steps: Vec<Step> = Vec::new();
+    let lab_ctx = &lab_ctx;
     if !skip("scan") {
         let args = scan::Args {
             repo: app.clone(),
@@ -139,29 +142,33 @@ pub fn run(a: &Args, ctx: &Ctx) -> Result<Report> {
             baseline: None,
             update_baseline: false,
         };
-        audit::layer(&mut report, "scan", "Read the code", scan::run(&args, &lab_ctx));
+        steps.push(("scan", "Read the code", Box::new(move || scan::run(&args, lab_ctx))));
     }
     if !skip("deps") {
-        audit::layer(
-            &mut report,
-            "deps",
-            "Known-vulnerable packages",
-            deps::run(&deps::Args { repo: app.clone(), offline: false }, &lab_ctx),
-        );
+        let args = deps::Args { repo: app.clone(), offline: false };
+        steps.push(("deps", "Known-vulnerable packages", Box::new(move || deps::run(&args, lab_ctx))));
     }
     if !skip("secrets") {
-        let found = secrets::run(&secrets::Args { repo: app.clone(), no_history: false }, &lab_ctx);
-        audit::layer(&mut report, "secrets", "Leaked secrets", found);
-        if let Err(why) = &history {
-            report.could_not_run("secrets", "Leaked secrets: git history", why.clone());
-        }
+        let args = secrets::Args { repo: app.clone(), no_history: false };
+        steps.push((
+            "secrets",
+            "Leaked secrets",
+            Box::new(move || {
+                let mut found = secrets::run(&args, lab_ctx)?;
+                if let Err(why) = history {
+                    found.could_not_run("secrets", "Leaked secrets: git history", why);
+                }
+                Ok(found)
+            }),
+        ));
     }
     if !skip("infra") {
-        audit::layer(&mut report, "infra", "Infrastructure", infra::run(&infra::Args { repo: app.clone() }, &lab_ctx));
+        let args = infra::Args { repo: app.clone() };
+        steps.push(("infra", "Infrastructure", Box::new(move || infra::run(&args, lab_ctx))));
     }
     if !skip("fuzz") {
         let args = fuzz::Args { repo: app.clone(), seconds: Some(a.seconds), only: Vec::new() };
-        audit::layer(&mut report, "fuzz", "Fuzz", fuzz::run(&args, &lab_ctx));
+        steps.push(("fuzz", "Fuzz", Box::new(move || fuzz::run(&args, lab_ctx))));
     }
     if !skip("api") {
         let (alice, bob) = (root.join("alice.token"), root.join("bob.token"));
@@ -181,13 +188,12 @@ pub fn run(a: &Args, ctx: &Ctx) -> Result<Report> {
             allow_host: None,
             extra: Vec::new(),
         };
-        audit::layer(&mut report, "api", "Attack the API", api::run(&args, &lab_ctx));
+        steps.push(("api", "Attack the API", Box::new(move || api::run(&args, lab_ctx))));
     }
     if !skip("web") {
         let args = web::Args { url: url.clone(), allow_host: None, depth: 3, minutes: 15 };
-        audit::layer(&mut report, "web", "Web app", web::run(&args, &lab_ctx));
+        steps.push(("web", "Web app", Box::new(move || web::run(&args, lab_ctx))));
     }
-
     if !skip("ai") {
         let args = ai::Args {
             url: url.clone(),
@@ -200,8 +206,9 @@ pub fn run(a: &Args, ctx: &Ctx) -> Result<Report> {
             token_file: None,
             allow_host: None,
         };
-        audit::layer(&mut report, "ai", "AI", ai::run(&args, &lab_ctx));
+        steps.push(("ai", "AI", Box::new(move || ai::run(&args, lab_ctx))));
     }
+    progress::run_steps(&mut report, steps);
 
     let score = score(&report.findings, &report.sections);
     report.exit = Some(if score.missed > 0 {

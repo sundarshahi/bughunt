@@ -51,6 +51,7 @@ $ bughunt audit ~/code/shop --web http://localhost:3000
 | `bughunt fuzz <repo>` | Runs the repo's fuzz targets in eight languages, or any fuzzer you name | libFuzzer and friends |
 | `bughunt ai --url …` | Prompt-injection tests for the app's AI features, and a pentest agent on your own AI tool | bughunt, your AI tool |
 | `bughunt lab` | The pentest lab: a shop vulnerable on purpose, attacked by every layer and scored | all of the above |
+| `bughunt view <report.json>` | Browse a saved report in the terminal: summary, findings, evidence, fixes | bughunt |
 
 ## Install
 
@@ -60,14 +61,50 @@ bughunt doctor
 ```
 
 macOS and Linux. The script checks the download's SHA-256 before installing to `~/.local/bin`.
-From source: `cargo install --git https://github.com/sundarshahi/bughunt` (Rust 1.86 or newer).
+From source: `cargo install --git https://github.com/sundarshahi/bughunt` (Rust 1.88 or newer).
 
 Each layer runs outside tools (Opengrep, Schemathesis through `uv`, and each language's own
 fuzzer); `bughunt doctor` says which are missing and how to get them. You only need the ones you use.
 
+## In a terminal
+
+Type `bughunt` in a repo. It says what can run there and runs what you pick:
+
+```
+~/code/shop                                                  bughunt 0.4.0
+
+bughunt · a full security check
+This folder is a git repo with Python, a Dockerfile and GitHub workflows.
+
+WHAT CAN RUN HERE
+  ✓ code            opengrep
+  ✓ packages        osv-scanner
+  ✓ secrets         gitleaks
+  ✓ infrastructure  trivy, zizmor
+  · web, api        need a running app
+
+WHAT TO DO
+  ▸ Check everything here       bughunt audit .
+    …and a running web app      asks for its address
+    Open the last report        from 2026-11-28
+    Try it on the lab           21 planted holes
+
+↑ ↓ choose   enter run   ? what each does   q quit
+```
+
+`bughunt audit` and `bughunt lab` show each layer as it runs and what has been found so far
+(`s` skips a layer, `ctrl-c` stops and keeps what ran), then a summary: the overall risk, the most
+serious findings, what was not covered, and the saved `report.html` and `report.json`.
+`bughunt view report.json` browses any JSON report: filter by level, search, read the evidence and
+the fix, copy the command that reproduces a finding.
+
+The screens appear only when a person is watching. In a pipe, a file, CI, or with `--plain`, every
+command prints the plain report, with the same exit status. [More on the screens](https://sundarshahi.github.io/bughunt/terminal.html).
+
 ## Use
 
 ```sh
+bughunt                                           # in a terminal: choose what to check
 bughunt audit ~/code/shop                         # read the code and run its fuzz targets: one report
 bughunt scan ~/code/shop                          # the working files
 bughunt scan ~/code/shop --ref origin/main        # a clean export of one branch
@@ -92,7 +129,7 @@ bughunt audit ~/code/shop --format html --output report.html --compare last.json
 
 | Format | For |
 |---|---|
-| `text` (default) | reading in a terminal |
+| `text` (default) | reading in a terminal (`audit` and `lab` also show live screens there) |
 | `markdown` | a pull request comment or a CI job summary |
 | `html` | one self-contained page to send someone; it fetches nothing |
 | `json` | scripts |

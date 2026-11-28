@@ -198,6 +198,8 @@ struct Info {
     reference: Option<serde_json::Value>,
     #[serde(default)]
     classification: Option<Classification>,
+    #[serde(default)]
+    tags: Vec<String>,
 }
 
 #[derive(Deserialize, Clone, Default)]
@@ -235,6 +237,28 @@ fn sev(word: &str) -> Severity {
         "medium" => Severity::Medium,
         _ => Severity::Low,
     }
+}
+
+/// The kind of weakness a template looks for, from its tags (CWE ids are missing or differ between
+/// templates that look for the same thing).
+fn kind(h: &Hit) -> &'static str {
+    const KINDS: [(&str, &str); 14] = [
+        ("xss", "xss"),
+        ("sqli", "sqli"),
+        ("cmdi", "command"),
+        ("rce", "command"),
+        ("ssti", "template"),
+        ("lfi", "file"),
+        ("traversal", "file"),
+        ("redirect", "redirect"),
+        ("ssrf", "ssrf"),
+        ("xxe", "xxe"),
+        ("crlf", "crlf"),
+        ("exposure", "exposure"),
+        ("config", "exposure"),
+        ("misconfig", "exposure"),
+    ];
+    h.info.tags.iter().find_map(|t| KINDS.iter().find(|k| k.0 == t).map(|k| k.1)).unwrap_or("")
 }
 
 fn refs(h: &Hit) -> Vec<String> {
@@ -281,7 +305,8 @@ pub fn triage(hits: &[Hit], base: &str) -> Triage {
     let mut seen = std::collections::BTreeSet::new();
     let mut headers = std::collections::BTreeSet::new();
     let mut cookie: BTreeMap<&str, Vec<String>> = BTreeMap::new();
-    // One finding per address: three templates that all fetched the same .env say one thing.
+    // One finding per address and kind of weakness: three templates that all fetched the same .env
+    // say one thing, but XSS and command injection on one parameter are two.
     let mut by_place: BTreeMap<String, Hit> = BTreeMap::new();
     for h in hits {
         match h.template.as_str() {
@@ -319,9 +344,10 @@ pub fn triage(hits: &[Hit], base: &str) -> Triage {
             }
             _ => {
                 let place = format!(
-                    "{}?{}",
+                    "{}?{} {}",
                     path_of(&h.matched_at).split('?').next().unwrap_or(""),
-                    h.parameter.clone().unwrap_or_default()
+                    h.parameter.clone().unwrap_or_default(),
+                    kind(h)
                 );
                 // The most serious wins; at equal severity, a generic check names it better than one
                 // written for a particular product.
@@ -418,22 +444,41 @@ mod tests {
                 "high",
                 "http://localhost:3000/.env",
                 None,
-                json!({"info": {"name": "Env", "severity": "high", "classification": {"cwe-id": ["cwe-552"]}}})
+                json!({"info": {"name": "Env", "severity": "high", "tags": ["config", "exposure", "env"],
+                    "classification": {"cwe-id": ["cwe-552"]}}})
             ),
-            hit("laravel-env", "high", "http://localhost:3000/.env", None, json!({})),
+            hit(
+                "laravel-env",
+                "high",
+                "http://localhost:3000/.env",
+                None,
+                json!({"info": {"name": "Laravel env", "severity": "high", "tags": ["config", "exposure", "laravel"]}})
+            ),
             hit(
                 "sqli-error-based",
                 "critical",
                 "http://localhost:3000/products?category=home'",
                 None,
-                json!({"fuzzing_parameter": "category", "extracted-results": ["sqlite3.OperationalError:"]})
+                json!({"fuzzing_parameter": "category", "extracted-results": ["sqlite3.OperationalError:"],
+                    "info": {"name": "Error based SQL Injection", "severity": "critical", "tags": ["sqli", "error", "dast"]}})
             ),
             hit(
                 "reflected-xss",
                 "medium",
                 "http://localhost:3000/search?q=k%22%3E",
                 None,
-                json!({"fuzzing_parameter": "q"})
+                json!({"fuzzing_parameter": "q",
+                    "info": {"name": "Reflected XSS", "severity": "medium", "tags": ["xss", "rxss", "dast"]}})
+            ),
+            // The page echoes `|dir` back, which a Windows check can read as command output. Ranked
+            // higher, it must not hide the XSS found on the same parameter.
+            hit(
+                "windows-command-injection",
+                "high",
+                "http://localhost:3000/search?q=|dir",
+                None,
+                json!({"fuzzing_parameter": "q",
+                    "info": {"name": "Windows Command Injection", "severity": "high", "tags": ["cmdi", "dast", "rce"]}})
             ),
             hit(
                 "http-missing-security-headers",
@@ -466,12 +511,14 @@ mod tests {
             [
                 ("sqli-error-based", Severity::Critical),
                 ("generic-env", Severity::High),
+                ("windows-command-injection", Severity::High),
                 ("cors-trusts-other-sites", Severity::Medium),
                 ("reflected-xss", Severity::Medium),
                 ("cookie-flags-missing", Severity::Medium),
                 ("missing-security-headers", Severity::Low),
             ],
-            "one .env finding though two templates hit it; the info hits grouped and rated by what they mean"
+            "one .env finding though two templates hit it; two kinds of weakness on one parameter stay two; \
+             the info hits grouped and rated by what they mean"
         );
         let sqli = &t.findings[0];
         assert!(

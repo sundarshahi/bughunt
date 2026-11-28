@@ -50,20 +50,12 @@ pub fn niced(program: &str) -> Command {
 
 /// Runs to the end with everything it prints in `log`. Ok(true) when it exited with success.
 pub fn run_logged(cmd: &mut Command, log: &Path) -> Result<bool> {
-    let file = File::create(log).map_err(|e| format!("could not write {}: {e}", log.display()))?;
-    let err = file.try_clone().map_err(|e| e.to_string())?;
-    let status = cmd
-        .stdin(Stdio::null())
-        .stdout(file)
-        .stderr(err)
-        .status()
-        .map_err(|e| format!("could not start {}: {e}", cmd.get_program().to_string_lossy()))?;
-    Ok(status.success())
+    run_for(cmd, log, u64::MAX).map(|r| r.ok)
 }
 
 pub struct Ran {
     pub ok: bool,
-    /// It was still running at the limit and was stopped.
+    /// It was still running at the limit, or the person asked to skip or stop, and was stopped.
     pub timed_out: bool,
 }
 
@@ -72,23 +64,29 @@ pub struct Ran {
 pub fn run_for(cmd: &mut Command, log: &Path, limit: u64) -> Result<Ran> {
     let file = File::create(log).map_err(|e| format!("could not write {}: {e}", log.display()))?;
     let err = file.try_clone().map_err(|e| e.to_string())?;
-    let mut child = cmd
-        .stdin(Stdio::null())
-        .stdout(file)
-        .stderr(err)
-        .spawn()
-        .map_err(|e| format!("could not start {}: {e}", cmd.get_program().to_string_lossy()))?;
+    let status = wait(cmd.stdin(Stdio::null()).stdout(file).stderr(err), limit)?;
+    Ok(Ran { ok: status.is_some_and(|s| s.success()), timed_out: status.is_none() })
+}
+
+/// Starts the command and waits for it, at most `limit` seconds, and less when the person asks the
+/// live screen to skip or stop. None: it was stopped. The caller sets where its output goes.
+// ponytail: kills the direct child only; a tool that starts its own children (uvx) may leave them
+// running until they finish. Put each in its own process group if that ever matters.
+pub fn wait(cmd: &mut Command, limit: u64) -> Result<Option<std::process::ExitStatus>> {
+    let mut child = cmd.spawn().map_err(|e| format!("could not start {}: {e}", cmd.get_program().to_string_lossy()))?;
     let started = std::time::Instant::now();
+    let mut pause = 5;
     loop {
         if let Some(status) = child.try_wait().map_err(|e| e.to_string())? {
-            return Ok(Ran { ok: status.success(), timed_out: false });
+            return Ok(Some(status));
         }
-        if started.elapsed().as_secs() >= limit {
+        if started.elapsed().as_secs() >= limit || crate::progress::cancelled() {
             let _ = child.kill();
             let _ = child.wait();
-            return Ok(Ran { ok: false, timed_out: true });
+            return Ok(None);
         }
-        std::thread::sleep(std::time::Duration::from_millis(100));
+        std::thread::sleep(std::time::Duration::from_millis(pause));
+        pause = (pause * 2).min(100);
     }
 }
 
@@ -122,7 +120,7 @@ pub fn thousands(n: u64) -> String {
     let digits = n.to_string();
     let mut out = String::new();
     for (i, c) in digits.chars().enumerate() {
-        if i > 0 && (digits.len() - i) % 3 == 0 {
+        if i > 0 && (digits.len() - i).is_multiple_of(3) {
             out.push(',');
         }
         out.push(c);

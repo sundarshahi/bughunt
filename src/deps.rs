@@ -140,13 +140,8 @@ pub fn run(a: &Args, ctx: &Ctx) -> Result<Report> {
 fn run_status(cmd: &mut Command, log: &Path) -> Result<i32> {
     let file = fs::File::create(log).map_err(|e| format!("could not write {}: {e}", log.display()))?;
     let err = file.try_clone().map_err(|e| e.to_string())?;
-    let status = cmd
-        .stdin(std::process::Stdio::null())
-        .stdout(file)
-        .stderr(err)
-        .status()
-        .map_err(|e| format!("could not start {}: {e}", cmd.get_program().to_string_lossy()))?;
-    Ok(status.code().unwrap_or(-1))
+    let status = tools::wait(cmd.stdin(std::process::Stdio::null()).stdout(file).stderr(err), u64::MAX)?;
+    Ok(status.and_then(|s| s.code()).unwrap_or(-1))
 }
 
 pub struct Triage {

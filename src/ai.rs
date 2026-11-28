@@ -195,7 +195,7 @@ pub fn marker() -> String {
     format!("BHCANARY{}", &tools::fingerprint(&[&nanos.to_string(), &std::process::id().to_string()])[..10])
 }
 
-fn base64(text: &str) -> String {
+pub(crate) fn base64(text: &str) -> String {
     const T: &[u8] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let b = text.as_bytes();
     let mut out = String::new();

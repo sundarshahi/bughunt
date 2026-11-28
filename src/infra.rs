@@ -231,14 +231,9 @@ fn zizmor(repo: &Path, out: &Path) -> Result<Found> {
     ]);
     let file = fs::File::create(&json).map_err(|e| format!("could not write {}: {e}", json.display()))?;
     let err = fs::File::create(&log).map_err(|e| format!("could not write {}: {e}", log.display()))?;
-    let status = cmd
-        .stdin(std::process::Stdio::null())
-        .stdout(file)
-        .stderr(err)
-        .status()
-        .map_err(|e| format!("could not start zizmor: {e}"))?;
+    let status = tools::wait(cmd.stdin(std::process::Stdio::null()).stdout(file).stderr(err), u64::MAX)?;
     // zizmor exits 0 when it finds nothing and 10 to 14 when it finds something.
-    let code = status.code().unwrap_or(-1);
+    let code = status.and_then(|s| s.code()).unwrap_or(-1);
     if code != 0 && !(10..=14).contains(&code) {
         return Err(format!("zizmor stopped with exit status {code}; see {}", log.display()));
     }

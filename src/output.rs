@@ -21,7 +21,7 @@ fn pretty(v: &Value) -> String {
     format!("{v:#}\n")
 }
 
-fn label(s: Severity) -> &'static str {
+pub fn label(s: Severity) -> &'static str {
     match s {
         Severity::Critical => "CRIT",
         Severity::High => "HIGH",
@@ -35,31 +35,39 @@ fn short(rule: &str) -> &str {
     rule.rsplit('.').next().unwrap_or(rule)
 }
 
+pub fn counts(r: &Report) -> [usize; 4] {
+    Severity::ALL.map(|s| r.count(s))
+}
+
 /// "1 critical, 2 high": only the levels that have findings.
-fn tally(r: &Report) -> String {
-    let parts: Vec<String> = Severity::ALL
-        .iter()
-        .map(|&s| (s, r.count(s)))
-        .filter(|(_, n)| *n > 0)
-        .map(|(s, n)| format!("{n} {}", s.word()))
-        .collect();
+fn tally_of(n: [usize; 4]) -> String {
+    let parts: Vec<String> =
+        Severity::ALL.iter().zip(n).filter(|(_, n)| *n > 0).map(|(s, n)| format!("{n} {}", s.word())).collect();
     parts.join(", ")
 }
 
 /// One sentence that says how the run went. "Did not run" is never worded as "clean".
 fn verdict(r: &Report) -> String {
-    let partial = if r.incomplete() { " Part of this did not run." } else { "" };
-    match r.findings.len() {
-        0 if r.incomplete() => "No findings, but part of this did not run. That is not a clean result.".into(),
+    verdict_of(counts(r), r.incomplete())
+}
+
+pub fn verdict_of(n: [usize; 4], incomplete: bool) -> String {
+    let partial = if incomplete { " Part of this did not run." } else { "" };
+    match n.iter().sum::<usize>() {
+        0 if incomplete => "No findings, but part of this did not run. That is not a clean result.".into(),
         0 => "No findings.".into(),
-        1 => format!("1 finding: {}.{partial}", tally(r)),
-        n => format!("{n} findings: {}.{partial}", tally(r)),
+        1 => format!("1 finding: {}.{partial}", tally_of(n)),
+        total => format!("{total} findings: {}.{partial}", tally_of(n)),
     }
 }
 
 /// The overall risk, from the worst finding, in words a reader who is not technical can act on.
 fn risk(r: &Report) -> &'static str {
-    match r.worst() {
+    risk_of(r.worst(), r.incomplete())
+}
+
+pub fn risk_of(worst: Option<Severity>, incomplete: bool) -> &'static str {
+    match worst {
         Some(Severity::Critical) => {
             "Critical: fix before anything else. At least one finding can be used from outside with serious harm."
         }
@@ -70,7 +78,7 @@ fn risk(r: &Report) -> &'static str {
             "Medium: plan the fixes. Nothing found is directly exploitable on its own, but weaknesses add up."
         }
         Some(Severity::Low) => "Low: tidy up when convenient.",
-        None if r.incomplete() => "Unknown: part of the work did not run, so nothing can be said about it.",
+        None if incomplete => "Unknown: part of the work did not run, so nothing can be said about it.",
         None => "No known risk from what was tested. Untested parts are listed under coverage.",
     }
 }
