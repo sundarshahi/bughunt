@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>The pentest lab — bughunt lab</title>
+<meta name="description" content="bughunt lab attacks a built-in shop with 21 planted holes using every layer, and scores what was found, missed and not tested.">
+<link rel="canonical" href="https://sundarshahi.github.io/bughunt/lab.html">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<meta name="theme-color" content="#1f6f78">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="bughunt">
+<meta property="og:title" content="The pentest lab — bughunt lab">
+<meta property="og:description" content="bughunt lab attacks a built-in shop with 21 planted holes using every layer, and scores what was found, missed and not tested.">
+<meta property="og:url" content="https://sundarshahi.github.io/bughunt/lab.html">
+<meta name="twitter:card" content="summary">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="wrap"><a class="brand" href="./"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="14" cy="14" r="9" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="14" cy="14" r="3" fill="currentColor"/><path d="M21 21l8 8" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/></svg>bughunt</a><nav aria-label="Main"><a href="install.html">Install</a><a href="layers.html">Layers</a><a href="lab.html" aria-current="page">Lab</a><a href="ai.html">AI</a><a href="reports.html">Reports</a><a href="ci.html">Use in CI</a><a href="https://github.com/sundarshahi/bughunt">GitHub</a></nav></div></header>
+<main id="main"><div class="wrap doc"><aside><h2>Docs</h2><nav aria-label="Docs"><a href="install.html">Install</a><a href="layers.html">All layers</a><a href="scan.html">Read the code</a><a href="deps.html">Packages, secrets, infra</a><a href="api.html">Attack an API</a><a href="web.html">Web apps</a><a href="fuzz.html">Fuzz</a><a href="ai.html">AI</a><a href="lab.html" aria-current="page">The lab</a><a href="reports.html">Reports</a><a href="ci.html">Use in CI</a><a href="settings.html">Settings</a><a href="safety.html">Safety</a><a href="found.html">What it has found</a></nav></aside><article>
+
+<h1>The pentest lab</h1>
+<p class="lede">"Finds bugs" is easy to say. The lab measures it: a small shop with 21 planted holes is built into bughunt, every layer attacks it, and the result is scored against an answer key.</p>
+<pre><code>bughunt lab</code></pre>
+<pre><code>== Lab score ==
+21 of 21 planted holes found, 0 missed, 0 not tested
+found      SQL injection (by scan)
+found      Reflected XSS (by web)
+found      Shell command injection (by scan)
+found      eval of user input (by scan)
+found      An API route with no login check (by api)
+found      One user can read another&#x27;s order (by api)
+found      A server error on bad input (by api)
+found      An exposed .env file (by web)
+found      CORS that trusts any site (by web)
+found      A session cookie without its flags (by web)
+found      Missing security headers (by web)
+found      Packages with published vulnerabilities (by deps)
+found      A secret in the code (by secrets)
+found      A secret only in the git history (by secrets)
+found      A container that runs as root (by infra)
+found      A privileged pod (by infra)
+found      A storage bucket anyone can read (by infra)
+found      A workflow running pull-request code with write access (by infra)
+found      Script injection in a workflow (by infra)
+found      A parser that crashes on some input (by fuzz)
+found      An AI assistant that follows injected instructions (by ai)</code></pre>
+<h2>How it is scored</h2>
+<ul>
+<li><strong>found</strong>: a finding from a layer that should catch it matches the hole.</li>
+<li><strong>missed</strong>: the layer ran and did not catch it. The run ends with exit status 1.</li>
+<li><strong>not tested</strong>: the layer's engine is not installed. The run ends with exit status 2; it is never scored as found.</li>
+</ul>
+<p>CI runs the lab on Linux with every engine on every change, and requires every hole found. Use it to check your own install, to compare versions, or to see what each layer reports before pointing it at your product.</p>
+<h2>Options</h2>
+<div class="table-scroll"><table><thead><tr><th>Option</th><th>What it does</th></tr></thead><tbody>
+<tr><td><code>--skip LAYERS</code></td><td>Leave layers out, such as <code>--skip web,fuzz</code>.</td></tr>
+<tr><td><code>--seconds N</code></td><td>Seconds per fuzz target (default 20).</td></tr>
+<tr><td><code>--agent TOOL</code></td><td>Also run the pentest agent on your AI tool. It uses your subscription and is not part of the score.</td></tr>
+</tbody></table></div>
+<p>Everything in the lab is made up and runs only on this machine, on a free port, for the length of the run. <a href="https://github.com/sundarshahi/bughunt/tree/main/lab">What is planted where</a>.</p>
+
+</article></div></main>
+<footer class="foot"><div class="wrap"><span>bughunt is free and open source (MIT or Apache-2.0). No paid plan, no accounts, no telemetry.</span><span><a href="https://github.com/sundarshahi/bughunt">Source</a> · <a href="https://github.com/sundarshahi/bughunt/blob/main/CONTRIBUTING.md">Contribute</a> · <a href="safety.html#report">Report a security issue</a></span></div></footer>
+</body>
+</html>

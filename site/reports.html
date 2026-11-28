@@ -18,8 +18,8 @@
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
-<header class="top"><div class="wrap"><a class="brand" href="./"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="14" cy="14" r="9" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="14" cy="14" r="3" fill="currentColor"/><path d="M21 21l8 8" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/></svg>bughunt</a><nav aria-label="Main"><a href="install.html">Install</a><a href="scan.html">Read the code</a><a href="api.html">Attack an API</a><a href="fuzz.html">Fuzz</a><a href="reports.html" aria-current="page">Reports</a><a href="ci.html">Use in CI</a><a href="https://github.com/sundarshahi/bughunt">GitHub</a></nav></div></header>
-<main id="main"><div class="wrap doc"><aside><h2>Docs</h2><nav aria-label="Docs"><a href="install.html">Install</a><a href="scan.html">Read the code</a><a href="api.html">Attack an API</a><a href="fuzz.html">Fuzz</a><a href="reports.html" aria-current="page">Reports</a><a href="ci.html">Use in CI</a><a href="settings.html">Settings</a><a href="safety.html">Safety</a><a href="found.html">What it has found</a></nav></aside><article>
+<header class="top"><div class="wrap"><a class="brand" href="./"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="14" cy="14" r="9" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="14" cy="14" r="3" fill="currentColor"/><path d="M21 21l8 8" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/></svg>bughunt</a><nav aria-label="Main"><a href="install.html">Install</a><a href="layers.html">Layers</a><a href="lab.html">Lab</a><a href="ai.html">AI</a><a href="reports.html" aria-current="page">Reports</a><a href="ci.html">Use in CI</a><a href="https://github.com/sundarshahi/bughunt">GitHub</a></nav></div></header>
+<main id="main"><div class="wrap doc"><aside><h2>Docs</h2><nav aria-label="Docs"><a href="install.html">Install</a><a href="layers.html">All layers</a><a href="scan.html">Read the code</a><a href="deps.html">Packages, secrets, infra</a><a href="api.html">Attack an API</a><a href="web.html">Web apps</a><a href="fuzz.html">Fuzz</a><a href="ai.html">AI</a><a href="lab.html">The lab</a><a href="reports.html" aria-current="page">Reports</a><a href="ci.html">Use in CI</a><a href="settings.html">Settings</a><a href="safety.html">Safety</a><a href="found.html">What it has found</a></nav></aside><article>
 
 <h1>Reports</h1>
 <p class="lede">Every layer reports in the same shape, so one command can give you one report, in the form its reader needs.</p>
@@ -41,6 +41,19 @@ bughunt scan . --format sarif --output report.sarif</code></pre>
 <tr><td><code>json</code></td><td>Scripts: every section and finding, with every field.</td></tr>
 <tr><td><code>sarif</code></td><td>GitHub's code-scanning tab and most security dashboards (SARIF 2.1.0).</td></tr>
 </tbody></table></div>
+<h2>Severity</h2>
+<div class="table-scroll"><table><thead><tr><th>Level</th><th>Means</th></tr></thead><tbody>
+<tr><td>critical</td><td>Usable from outside with serious harm: a package with a known critical vulnerability, a provider key in the code, SQL injection.</td></tr>
+<tr><td>high</td><td>A real weakness an attacker could use: a missing login check, one user reading another's data, a leaked secret.</td></tr>
+<tr><td>medium</td><td>A weakness that needs other conditions to hurt.</td></tr>
+<tr><td>low</td><td>Hardening: missing headers, unpinned images, limits not set.</td></tr>
+</tbody></table></div>
+<p>Package findings are rated by their CVSS score in the usual bands. The overall risk in the summary is the worst finding's level, in words a reader who is not technical can act on.</p>
+<h2 id="retest">Retests</h2>
+<pre><code>bughunt audit . --format json --output before.json
+# fix things
+bughunt audit . --compare before.json --format html --output retest.html</code></pre>
+<p>Each finding is marked <strong>new</strong> or <strong>still open</strong>, and what the earlier report had that this run did not find is listed as <strong>fixed</strong>. A finding from a layer that did not run this time is never called fixed.</p>
 <h2>What a report says</h2>
 <ol>
 <li><strong>The result, first</strong>: how many findings and how serious, or "No findings". If part of the run did not happen, it says so in the same sentence.</li>

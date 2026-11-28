@@ -1,8 +1,11 @@
 # bughunt
 
-**Find bugs three ways, with one command.** No single technique finds every bug, so bughunt reads
-your code, attacks your running API and fuzzes your parsers, then gives you one short list worth
-reading, and tells you honestly what it did not reach. Any language. Local, open source.
+**A full security check of your product, from one command.** bughunt reads your code, checks your
+packages for known vulnerabilities, finds leaked secrets in your files and your git history, checks
+your containers, cloud templates and CI workflows, attacks your running API and web app, fuzzes your
+parsers, and tests your AI features for prompt injection. Then it gives you one report: what is
+wrong, how serious it is, what to do about it, and honestly what it did not reach. Any language.
+Local, open source.
 
 [![ci](https://github.com/sundarshahi/bughunt/actions/workflows/ci.yml/badge.svg)](https://github.com/sundarshahi/bughunt/actions/workflows/ci.yml)
 [![license](https://img.shields.io/badge/license-MIT%20OR%20Apache--2.0-blue)](#license)
@@ -10,38 +13,44 @@ reading, and tells you honestly what it did not reach. Any language. Local, open
 **Docs: [sundarshahi.github.io/bughunt](https://sundarshahi.github.io/bughunt/)**
 
 ```
-$ bughunt scan .
-4,210 raw flags in 1,930 files; 12 worth reading (3 from high-confidence rules)
-left out: 2,140 style or housekeeping, 1,762 from broad rules (--broad), 296 in files that are not shipped, 0 already reviewed
+$ bughunt audit ~/code/shop --web http://localhost:3000
+== Read the code ==                 17 worth reading of 18 raw flags
+== Known-vulnerable packages ==     7 packages with published vulnerabilities (66 in all)
+== Leaked secrets ==                1 in the files, 1 more only in the git history
+== Infrastructure ==                32 problems in 4 files; 6 in CI workflows
+== Web app ==                       3 pages crawled; 7 findings after grouping
 
-HIGH sql-injection        app/models/order.rb:41  | Order.where("id = #{params[:id]}")
-
-$ bughunt api --url http://localhost:3000 --spec openapi.json
-120 operations tested with 1,430 generated cases
-  41 only ever answered "not found": no matching records in this database, so barely tested
-  at most 67 were really exercised
-
-HIGH login-not-checked    GET /api/reports  | [200] OK
-     curl -X GET http://localhost:3000/api/reports
+  CRIT    3  vulnerable-package
+  CRIT    1  sqli-error-based
+  HIGH    2  generic-api-key-in-files / -in-history
+  …
 ```
 
-- **A shortlist, not a dump.** A scanner's raw output is about 99% noise. bughunt leaves out style
-  rules and files that are not shipped, counts what it left out, and shows the rest.
-- **Honest about coverage.** An endpoint that only said "not found" was not tested; a fuzz target
-  that never built did not pass. Each report says how much was really reached.
-- **Only new findings.** Review the list once, record it, and from then on only new flags are
-  reported, even when the code around the old ones moves.
-- **Safe by default.** The API layer refuses any host but this machine, only reads unless told
-  otherwise, and never puts your login token on a command line.
-- **Made for CI.** Text, JSON or SARIF; exit status 0 nothing found, 1 findings, 2 could not run.
+- **Every layer, one report.** Eight layers, each run by the best open-source engine for the job,
+  merged into one report with severities, fixes and weakness ids.
+- **A shortlist, not a dump.** Raw scanner output is mostly noise. bughunt groups, ranks and
+  counts what it left out, so the list is short enough to read.
+- **Honest about coverage.** A layer that did not run, an endpoint that only said "not found", a fuzz
+  target that never built: each is said plainly. "Did not run" is never reported as clean.
+- **Proven.** `bughunt lab` runs every layer against a shop with 21 planted holes and scores the
+  result. It finds all 21, on every change, in CI.
+- **Safe by default.** Attacks go only to this machine unless you name a test host, only read unless
+  you say otherwise, and keep login tokens off command lines and out of reports.
+- **Made for CI.** Text, Markdown, HTML, JSON or SARIF; exit status 0 nothing found, 1 findings,
+  2 could not run; retests that say what is new, still open and fixed.
 
-| Command | What it does | Finds |
+| Command | What it does | Engine |
 |---|---|---|
-| `bughunt scan <repo>` | Reads the code (Opengrep, 30+ languages) and cuts ~99% noise down to a shortlist | Injection, unsafe output, weak crypto, missing checks |
-| `bughunt api --url …` | Attacks a running REST, GraphQL or gRPC API with thousands of generated requests (Schemathesis) | Crashes, endpoints that skip the login check, one user reading another's data, and with `--full` every method, check and multi-step sequence |
-| `bughunt fuzz <repo>` | Runs the repo's own fuzz targets in eight languages, or any fuzzer you name | Crashes, hangs, and broken promises in parsers |
-| `bughunt audit <repo>` | Every layer that can run, as one report | All of the above, with fix advice |
-
+| `bughunt audit <repo>` | Every layer that can run, as one report | all below |
+| `bughunt scan <repo>` | Reads the code in 30+ languages: injection, unsafe output, weak crypto | Opengrep |
+| `bughunt deps <repo>` | Packages with published vulnerabilities, and the version that fixes them | osv-scanner |
+| `bughunt secrets <repo>` | Keys, passwords and tokens in the files and the whole git history | gitleaks |
+| `bughunt infra <repo>` | Containers, Kubernetes, cloud templates, CI workflows | trivy, zizmor |
+| `bughunt api --url …` | Attacks a running REST, GraphQL or gRPC API: crashes, missing login checks, one user reading another's data | Schemathesis |
+| `bughunt web --url …` | Crawls a running web app and attacks its pages and parameters: SQL injection, XSS, exposed files, CORS, cookies, headers, TLS | katana, nuclei |
+| `bughunt fuzz <repo>` | Runs the repo's fuzz targets in eight languages, or any fuzzer you name | libFuzzer and friends |
+| `bughunt ai --url …` | Prompt-injection tests for the app's AI features, and a pentest agent on your own AI tool | bughunt, your AI tool |
+| `bughunt lab` | The pentest lab: a shop vulnerable on purpose, attacked by every layer and scored | all of the above |
 
 ## Install
 
@@ -69,6 +78,14 @@ bughunt api --url grpc://localhost:50051 --write                # gRPC, through 
 bughunt api --url http://localhost:3000 --spec openapi.json --peer alice=a.token --peer bob=b.token
 bughunt api --url http://localhost:3000 --spec openapi.json --full   # everything: throwaway database only
 bughunt fuzz ~/code/parser --seconds 300
+bughunt deps ~/code/shop --offline                # no package name leaves this machine
+bughunt secrets ~/code/shop                       # the files and the whole git history
+bughunt infra ~/code/shop
+bughunt web --url http://localhost:3000
+bughunt ai --url http://localhost:3000 --chat /api/assistant          # prompt injection
+bughunt ai --url http://localhost:3000 --agent auto --repo ~/code/shop  # a pentest agent on your AI tool
+bughunt lab                                       # every layer against the lab, scored
+bughunt audit ~/code/shop --format html --output report.html --compare last.json   # a retest
 ```
 
 **Reports.** Every command takes `--format` and `--output FILE`:
@@ -205,11 +222,42 @@ in its own code in under 20 seconds each, and an independent review of 0.2.0 fou
 [CHANGELOG.md](CHANGELOG.md) and [docs/design.md](docs/design.md). **If you used `bughunt api`
 0.2.0, upgrade**: it sent write requests on read-only runs.
 
+## The pentest lab
+
+```
+$ bughunt lab
+== Lab score ==
+21 of 21 planted holes found, 0 missed, 0 not tested
+found      SQL injection (by scan)
+found      One user can read another's order (by api)
+found      A secret only in the git history (by secrets)
+found      A workflow running pull-request code with write access (by infra)
+found      An AI assistant that follows injected instructions (by ai)
+…
+```
+
+A small shop, vulnerable on purpose, is built into bughunt. `bughunt lab` starts it on this machine,
+runs every layer against it and scores the result against an answer key: what was found, what was
+missed, and which layers did not run because their engine is not installed. CI runs it on every
+change. See [lab/README.md](lab/README.md) for what is planted where.
+
+## AI, on the tool you already have
+
+- **Prompt injection** (`--chat /path`): eight known attacks sent to your app's AI endpoint, each
+  carrying a fresh marker, judged by whether the answer obeys. An answer that writes an outside
+  image link or raw HTML on request is rated high. bughunt does this itself: no AI tool, no cost.
+- **A pentest agent** (`--agent claude|codex|gemini|copilot|auto`): runs on your own subscription.
+  Its only way to reach the app is `bughunt probe`, which keeps to the address you gave, only reads
+  unless you say `--write`, and records every request. A finding the agent reports counts only when
+  every request it cites was recorded; the rest are listed as unproven. If the tool declines the
+  task, the report says so and the agent tests nothing.
+
 ## Not in here yet
 
-- An AI pentest agent and AI-feature tests (prompt injection): both need a model key and a budget.
 - Java `@FuzzTest` in a Maven or Gradle build, and C or C++ projects with their own build: give
   those as a `[[fuzz.target]]` command for now.
+- Logging in to a web app for the web layer (it scans what a visitor without a login sees).
+- WebSockets and streaming gRPC calls.
 - Windows.
 
 ## Contributing

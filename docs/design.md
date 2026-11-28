@@ -197,6 +197,42 @@ The targets matter more than the runner. A target that only checks "did not cras
 that checks a promise (decode(encode(x)) == x, nothing secret survives masking, the same result
 however the input is chunked) finds logic bugs.
 
+## Packages, secrets, infrastructure, web apps
+
+Each is run by the engine that does it best, read without trusting the repo, and grouped so the
+report says one thing per finding.
+
+| Layer | Engine | What bughunt adds |
+|---|---|---|
+| `deps` | osv-scanner | one finding per package, rated by its worst CVSS score; the one version that fixes every listed vulnerability; the repo's own ignore file overridden |
+| `secrets` | gitleaks | files and history apart; a secret only in history kept as one finding per file with its commit; the repo's config, ignore file and `gitleaks:allow` comments overridden; "not a git repository" with exit 0 treated as did-not-run |
+| `infra` | trivy, zizmor | trivy's severities kept; zizmor's thorough mode, with less certain findings ranked lower; each workflow finding with a fix written for it |
+| `web` | katana, nuclei | the site checked once and every crawled parameter attacked; header, cookie and CORS matches grouped and rated by what they mean; three templates that fetched one `.env` reported once, under the generic name |
+
+## The lab: a score, not a claim
+
+"Finds bugs" is easy to say. `bughunt lab` makes it measurable: a shop with 21 planted holes across
+every layer, built into the program, attacked by every layer, scored against an answer key. A
+missed hole fails the run; a layer whose engine is missing is "not tested", never "found nothing".
+CI runs it on Linux with every engine and requires every hole found.
+
+## AI: on the user's tool, confined, and checked
+
+The AI layer has two halves with different trust.
+
+**Prompt injection** needs no model at all: eight known attacks, each with a marker made fresh for
+the run, sent to the app's AI endpoint. An answer that carries the marker obeyed. A deterministic
+check cannot be talked out of its verdict.
+
+**The pentest agent** runs on whatever AI tool the user already has, so there is no new key or
+bill. An agent is creative and fallible, so it is confined and checked:
+
+- its tools are limited to reading the repo and one command, `bughunt probe`, which enforces the
+  same guards as `api` and records every request with a number;
+- its findings must cite those numbers, and a finding citing a request that was never recorded is
+  dropped as unproven: a model's claim is not evidence;
+- if the tool declines the task, that is reported as such, and nothing is retried around it.
+
 ## One report shape
 
 Every layer reports the same thing: layer, severity, rule, where, a message, evidence (the code
@@ -237,8 +273,8 @@ code: file names, code lines, messages.
 
 ## What it does not do yet
 
-- An AI pentest agent, and tests for AI features (prompt injection). Both need a model key and a
-  budget, so they will be opt-in.
+- Logging in to a web app for the web layer.
 - Java targets written as JUnit `@FuzzTest` in a Maven or Gradle build, and C or C++ projects with
   a build of their own: give those as a `[[fuzz.target]]` command for now.
+- WebSockets and streaming gRPC calls.
 - Windows. It uses `nice` and POSIX paths and is tested on macOS and Linux.
