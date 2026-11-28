@@ -1,0 +1,28 @@
+[package]
+name = "shop-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[package.metadata]
+cargo-fuzz = true
+
+[workspace]
+
+[dependencies]
+libfuzzer-sys = "0.4"
+shop = { path = ".." }
+
+[[bin]]
+name = "sound"
+path = "fuzz_targets/sound.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "planted"
+path = "fuzz_targets/planted.rs"
+test = false
+doc = false
+bench = false

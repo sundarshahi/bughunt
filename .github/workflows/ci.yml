@@ -56,3 +56,65 @@ jobs:
           if HOME="$home" BUGHUNT_BASE_URL="file://$dist" sh install.sh; then
             echo "a tampered download was installed" >&2; exit 1
           fi
+          # A checksum file that names some other file must not pass either.
+          echo "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855  /dev/null" > "$dist/$file.sha256"
+          if HOME="$home" BUGHUNT_BASE_URL="file://$dist" sh install.sh; then
+            echo "a checksum for another file was accepted" >&2; exit 1
+          fi
+
+  # Each language's runner against its real fuzzer: the example's sound target must come out
+  # clean and its planted bug must be found.
+  runners:
+    strategy:
+      fail-fast: false
+      matrix:
+        language: [rust, go, python, javascript, ruby, java, c, php, afl]
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    env:
+      BUGHUNT: target/release/bughunt
+      SECONDS_PER_TARGET: "20"
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo build --release --locked
+      - name: Rust
+        if: matrix.language == 'rust'
+        run: |
+          rustup toolchain install nightly --profile minimal
+          cargo install cargo-fuzz --locked
+      - name: Python
+        if: matrix.language == 'python'
+        run: |
+          python3 -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install atheris
+          echo "BUGHUNT_PYTHON=$RUNNER_TEMP/venv/bin/python" >> "$GITHUB_ENV"
+      - name: JavaScript and TypeScript
+        if: matrix.language == 'javascript'
+        run: npm install --prefix examples/javascript
+      - name: Ruby
+        if: matrix.language == 'ruby'
+        run: |
+          echo "GEM_HOME=$RUNNER_TEMP/gems" >> "$GITHUB_ENV"
+          MAKE="make --environment-overrides V=1" CC=clang CXX=clang++ LDSHARED="clang -shared" LDSHAREDXX="clang++ -shared" \
+            gem install ruzzy --install-dir "$RUNNER_TEMP/gems"
+      - name: Java
+        if: matrix.language == 'java'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir "$RUNNER_TEMP/jazzer"
+          gh release download v0.30.0 --repo CodeIntelligenceTesting/jazzer --pattern jazzer-linux-x86-64.tar.gz --dir "$RUNNER_TEMP"
+          tar -xzf "$RUNNER_TEMP/jazzer-linux-x86-64.tar.gz" -C "$RUNNER_TEMP/jazzer"
+          echo "$RUNNER_TEMP/jazzer" >> "$GITHUB_PATH"
+      - name: PHP
+        if: matrix.language == 'php'
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download v0.0.11 --repo nikic/PHP-Fuzzer --pattern php-fuzzer.phar --dir "$RUNNER_TEMP"
+          echo "BUGHUNT_PHP_FUZZER=$RUNNER_TEMP/php-fuzzer.phar" >> "$GITHUB_ENV"
+      - name: AFL++
+        if: matrix.language == 'afl'
+        run: sudo apt-get update && sudo apt-get install -y afl++
+      - name: Sound target clean, planted bug found
+        run: sh tests/e2e.sh ${{ matrix.language }} ${{ matrix.language == 'afl' && '--only custom' || '' }}

@@ -1,0 +1,16 @@
+# AFL++ is a fuzzer bughunt does not find by itself, so each target is given as a command.
+# `engine = "afl"` reads the result from the fuzzer_stats file AFL++ leaves in {artifacts}/default.
+
+[[fuzz.target]]
+name = "sound"
+build = ["afl-clang-fast", "-g", "-O1", "-fsanitize=fuzzer", "fuzz/sound.c", "-o", "{artifacts}/target"]
+run = ["afl-fuzz", "-i", "fuzz/seeds", "-o", "{artifacts}", "-V", "{seconds}", "-t", "5000", "--", "{artifacts}/target"]
+engine = "afl"
+env = { AFL_NO_UI = "1", AFL_SKIP_CPUFREQ = "1", AFL_I_DONT_CARE_ABOUT_MISSING_CRASHES = "1", AFL_USE_ASAN = "1" }
+
+[[fuzz.target]]
+name = "planted"
+build = ["afl-clang-fast", "-g", "-O1", "-fsanitize=fuzzer", "fuzz/planted.c", "-o", "{artifacts}/target"]
+run = ["afl-fuzz", "-i", "fuzz/seeds", "-o", "{artifacts}", "-V", "{seconds}", "-t", "5000", "--", "{artifacts}/target"]
+engine = "afl"
+env = { AFL_NO_UI = "1", AFL_SKIP_CPUFREQ = "1", AFL_I_DONT_CARE_ABOUT_MISSING_CRASHES = "1", AFL_USE_ASAN = "1" }
