@@ -18,8 +18,8 @@
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
-<header class="top"><div class="wrap"><a class="brand" href="./"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="14" cy="14" r="9" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="14" cy="14" r="3" fill="currentColor"/><path d="M21 21l8 8" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/></svg>bughunt</a><nav aria-label="Main"><a href="install.html">Install</a><a href="scan.html">Read the code</a><a href="api.html" aria-current="page">Attack an API</a><a href="fuzz.html">Fuzz</a><a href="ci.html">Use in CI</a><a href="https://github.com/sundarshahi/bughunt">GitHub</a></nav></div></header>
-<main id="main"><div class="wrap doc"><aside><h2>Docs</h2><nav aria-label="Docs"><a href="install.html">Install</a><a href="scan.html">Read the code</a><a href="api.html" aria-current="page">Attack an API</a><a href="fuzz.html">Fuzz</a><a href="ci.html">Use in CI</a><a href="settings.html">Settings</a><a href="safety.html">Safety</a></nav></aside><article>
+<header class="top"><div class="wrap"><a class="brand" href="./"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="14" cy="14" r="9" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="14" cy="14" r="3" fill="currentColor"/><path d="M21 21l8 8" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/></svg>bughunt</a><nav aria-label="Main"><a href="install.html">Install</a><a href="scan.html">Read the code</a><a href="api.html" aria-current="page">Attack an API</a><a href="fuzz.html">Fuzz</a><a href="reports.html">Reports</a><a href="ci.html">Use in CI</a><a href="https://github.com/sundarshahi/bughunt">GitHub</a></nav></div></header>
+<main id="main"><div class="wrap doc"><aside><h2>Docs</h2><nav aria-label="Docs"><a href="install.html">Install</a><a href="scan.html">Read the code</a><a href="api.html" aria-current="page">Attack an API</a><a href="fuzz.html">Fuzz</a><a href="reports.html">Reports</a><a href="ci.html">Use in CI</a><a href="settings.html">Settings</a><a href="safety.html">Safety</a><a href="found.html">What it has found</a></nav></aside><article>
 
 <h1>Attack an API</h1>
 <p class="lede"><code>bughunt api</code> sends thousands of generated requests to a running API and reports the ones that crash it or get in without a login.</p>
@@ -44,9 +44,10 @@ HIGH server-error         GET /api/items/{id}  | [500] Internal Server Error
 <li><strong>server-error</strong>: the server answered 5xx to a request it should have handled or refused.</li>
 <li><strong>login-not-checked</strong>: an operation that needs a login answered without one.</li>
 </ul>
-<p>Each finding comes with the <code>curl</code> command that reproduces it.</p>
+<p>Each finding comes with the <code>curl</code> command that reproduces it and what to do about it.</p>
+<p>If an operation could not be tested at all (the server did not answer, the description is broken), it is listed as not tested and the run ends with exit status 2. That is never counted as clean.</p>
 <h2 id="coverage">Read the first lines before you celebrate</h2>
-<pre><code>120 operations tested with 1,430 requests
+<pre><code>120 operations tested with 1,430 generated cases
   41 only ever answered &quot;not found&quot;: no matching records in this database, so barely tested
   12 only answered &quot;not allowed&quot;: this login cannot reach them
   at most 67 were really exercised</code></pre>
@@ -58,11 +59,11 @@ HIGH server-error         GET /api/items/{id}  | [500] Internal Server Error
 </ul>
 <h2>What it leaves out</h2>
 <ul>
-<li>A 501 answer to an HTTP method the operation does not have. The fuzzer tries made-up methods, and refusing them is correct.</li>
+<li>With <code>--write</code>, a 501 answer to an HTTP method the operation does not have. Refusing a made-up method is correct.</li>
 <li>A 429 answer. A rate-limited check proves nothing. The report counts them; slow the run down with <code>-- --rate-limit 400/m</code>.</li>
 </ul>
 <h2>Writes</h2>
-<p>By default only GET is sent. To also send POST, PUT, PATCH and DELETE:</p>
+<p>By default only GET is sent, and nothing else: the usual probing of every path with the methods it does not list is switched off, so a read-only run sends no DELETE or POST. To also send POST, PUT, PATCH and DELETE:</p>
 <pre><code>bughunt api --url http://localhost:3000 --spec openapi.json --write</code></pre>
 <div class="note warn"><p>Use <code>--write</code> only against a database you can throw away. It creates, changes and deletes records.</p></div>
 <h2>Options</h2>
@@ -76,7 +77,7 @@ HIGH server-error         GET /api/items/{id}  | [500] Internal Server Error
 <tr><td><code>--examples N</code></td><td>Generated requests per operation (default 8).</td></tr>
 <tr><td><code>--write</code></td><td>Also send requests that change data.</td></tr>
 <tr><td><code>--allow-host HOST</code></td><td>Allow one host that is not this machine.</td></tr>
-<tr><td><code>-- …</code></td><td>Anything after <code>--</code> goes to Schemathesis as it is.</td></tr>
+<tr><td><code>-- …</code></td><td>Flags for Schemathesis that pace or narrow the run, such as <code>--rate-limit</code>, <code>--exclude-path-regex</code> and <code>--workers</code>. Flags that would change the address, the methods or the headers are refused.</td></tr>
 </tbody></table></div>
 
 </article></div></main>

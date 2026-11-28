@@ -18,8 +18,8 @@
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
-<header class="top"><div class="wrap"><a class="brand" href="./"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="14" cy="14" r="9" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="14" cy="14" r="3" fill="currentColor"/><path d="M21 21l8 8" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/></svg>bughunt</a><nav aria-label="Main"><a href="install.html">Install</a><a href="scan.html">Read the code</a><a href="api.html">Attack an API</a><a href="fuzz.html">Fuzz</a><a href="ci.html" aria-current="page">Use in CI</a><a href="https://github.com/sundarshahi/bughunt">GitHub</a></nav></div></header>
-<main id="main"><div class="wrap doc"><aside><h2>Docs</h2><nav aria-label="Docs"><a href="install.html">Install</a><a href="scan.html">Read the code</a><a href="api.html">Attack an API</a><a href="fuzz.html">Fuzz</a><a href="ci.html" aria-current="page">Use in CI</a><a href="settings.html">Settings</a><a href="safety.html">Safety</a></nav></aside><article>
+<header class="top"><div class="wrap"><a class="brand" href="./"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="14" cy="14" r="9" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="14" cy="14" r="3" fill="currentColor"/><path d="M21 21l8 8" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/></svg>bughunt</a><nav aria-label="Main"><a href="install.html">Install</a><a href="scan.html">Read the code</a><a href="api.html">Attack an API</a><a href="fuzz.html">Fuzz</a><a href="reports.html">Reports</a><a href="ci.html" aria-current="page">Use in CI</a><a href="https://github.com/sundarshahi/bughunt">GitHub</a></nav></div></header>
+<main id="main"><div class="wrap doc"><aside><h2>Docs</h2><nav aria-label="Docs"><a href="install.html">Install</a><a href="scan.html">Read the code</a><a href="api.html">Attack an API</a><a href="fuzz.html">Fuzz</a><a href="reports.html">Reports</a><a href="ci.html" aria-current="page">Use in CI</a><a href="settings.html">Settings</a><a href="safety.html">Safety</a><a href="found.html">What it has found</a></nav></aside><article>
 
 <h1>Use in CI</h1>
 <p class="lede">bughunt is built to be a CI step: a clear exit status, reports a dashboard can read, and a baseline so only new findings fail the build.</p>
@@ -29,17 +29,15 @@
 <tbody>
 <tr><td class="num">0</td><td>Ran, and found nothing new.</td></tr>
 <tr><td class="num">1</td><td>Ran, and has findings.</td></tr>
-<tr><td class="num">2</td><td>Could not run: a tool is missing, a file is wrong, the host was refused.</td></tr>
+<tr><td class="num">2</td><td>Could not run, in whole or in part: a tool is missing, a file is wrong, the host was refused, a layer or a fuzz target did not run.</td></tr>
 </tbody></table></div>
 <p>"Could not run" is never reported as "nothing found".</p>
 <h2>Reports</h2>
 <pre><code>bughunt scan . --format json  --output report.json
 bughunt scan . --format sarif --output report.sarif</code></pre>
-<ul>
-<li><strong>text</strong> (default) for people;</li>
-<li><strong>json</strong> for scripts: every finding with its rule, place, evidence and fingerprint;</li>
-<li><strong>sarif</strong> (2.1.0) for GitHub's code-scanning tab and most security dashboards.</li>
-</ul>
+<p>For a job summary people can read without opening the log:</p>
+<pre><code>bughunt audit . --format markdown &gt;&gt; &quot;$GITHUB_STEP_SUMMARY&quot;</code></pre>
+<p>All five formats are described under <a href="reports.html">Reports</a>.</p>
 <h2>Fail only on new findings</h2>
 <p>An existing codebase has flags that were already read and judged fine. Record them once and commit the file:</p>
 <pre><code>bughunt scan . --baseline bughunt-baseline.json --update-baseline</code></pre>

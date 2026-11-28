@@ -9,20 +9,49 @@ struct Tool {
     hint: &'static str,
 }
 
-const TOOLS: [Tool; 5] = [
+const TOOLS: [Tool; 14] = [
+    Tool { name: "git", version: &["--version"], hint: "needed to fetch the rules and to scan a branch with --ref" },
     Tool {
         name: "opengrep",
         version: &["--version"],
-        hint: "download the binary for your OS from github.com/opengrep/opengrep/releases into ~/.local/bin and check its sha256",
+        hint: "scan: curl -fsSL https://raw.githubusercontent.com/opengrep/opengrep/main/install.sh | bash",
     },
-    Tool { name: "uvx", version: &["--version"], hint: "brew install uv   (runs Schemathesis without installing it)" },
+    Tool { name: "uvx", version: &["--version"], hint: "api: install uv (it runs Schemathesis without installing it)" },
     Tool {
         name: "cargo-fuzz",
         version: &["fuzz", "--version"],
-        hint: "brew install cargo-fuzz   (Rust targets; also: rustup toolchain install nightly)",
+        hint: "fuzz, Rust: cargo install cargo-fuzz, and rustup toolchain install nightly",
     },
-    Tool { name: "go", version: &["version"], hint: "brew install go   (Go fuzzing is built in)" },
-    Tool { name: "git", version: &["--version"], hint: "needed to fetch the rules and to scan a branch with --ref" },
+    Tool { name: "go", version: &["version"], hint: "fuzz, Go: install Go; fuzzing is built in" },
+    Tool { name: "python3", version: &["--version"], hint: "fuzz, Python: install Python 3, then pip install atheris" },
+    Tool {
+        name: "node",
+        version: &["--version"],
+        hint: "fuzz, JavaScript: install Node, then npm install --save-dev @jazzer.js/core in the repo",
+    },
+    Tool {
+        name: "ruby",
+        version: &["--version"],
+        hint: "fuzz, Ruby: install Ruby, then gem install ruzzy (built with clang)",
+    },
+    Tool { name: "javac", version: &["--version"], hint: "fuzz, Java: install a JDK" },
+    Tool {
+        name: "jazzer",
+        version: &["--version"],
+        hint: "fuzz, Java: download it from github.com/CodeIntelligenceTesting/jazzer/releases and put it on PATH",
+    },
+    Tool {
+        name: "clang",
+        version: &["--version"],
+        hint: "fuzz, C and C++: install LLVM's clang (Apple's has no libFuzzer)",
+    },
+    Tool { name: "php", version: &["--version"], hint: "fuzz, PHP: install PHP" },
+    Tool {
+        name: "php-fuzzer",
+        version: &["--version"],
+        hint: "fuzz, PHP: put php-fuzzer on PATH, or point BUGHUNT_PHP_FUZZER at php-fuzzer.phar",
+    },
+    Tool { name: "afl-fuzz", version: &["-h"], hint: "fuzz, AFL++ (through your own command): install afl++" },
 ];
 
 pub fn run() {

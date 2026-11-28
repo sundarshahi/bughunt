@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>bughunt — find bugs three ways with one command</title>
-<meta name="description" content="Free, open-source command-line tool that reads your code, attacks your running API and fuzzes your parsers, then gives one short list worth reading. Text, JSON or SARIF.">
+<meta name="description" content="Free, open-source command-line tool that reads your code, attacks your running API and fuzzes your parsers in eight languages, then gives one report worth reading: text, Markdown, HTML, JSON or SARIF.">
 <link rel="canonical" href="https://sundarshahi.github.io/bughunt/">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
@@ -12,34 +12,34 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="bughunt">
 <meta property="og:title" content="bughunt — find bugs three ways with one command">
-<meta property="og:description" content="Free, open-source command-line tool that reads your code, attacks your running API and fuzzes your parsers, then gives one short list worth reading. Text, JSON or SARIF.">
+<meta property="og:description" content="Free, open-source command-line tool that reads your code, attacks your running API and fuzzes your parsers in eight languages, then gives one report worth reading: text, Markdown, HTML, JSON or SARIF.">
 <meta property="og:url" content="https://sundarshahi.github.io/bughunt/">
 <meta name="twitter:card" content="summary">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "bughunt", "applicationCategory": "DeveloperApplication", "operatingSystem": "macOS, Linux", "description": "Finds bugs three ways with one command: reads the code, attacks the running API, and fuzzes the parsers. Reports as text, JSON or SARIF.", "url": "https://sundarshahi.github.io/bughunt/", "downloadUrl": "https://github.com/sundarshahi/bughunt/releases/latest", "license": "https://opensource.org/licenses/MIT", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}}</script>
-<script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Does bughunt send my code anywhere?", "acceptedAnswer": {"@type": "Answer", "text": "No. Everything runs on your machine and there is no telemetry. The only downloads are the tools it runs: the scanner's rules from GitHub on the first scan, and Schemathesis through uvx on the first API run."}}, {"@type": "Question", "name": "Does it replace a penetration test?", "acceptedAnswer": {"@type": "Answer", "text": "No. It finds the bugs that tools can find, cheaply and on every change, so that people can spend their time on the ones tools cannot: broken business rules, missing permission checks between two customers, design mistakes."}}, {"@type": "Question", "name": "Can I point it at production?", "acceptedAnswer": {"@type": "Answer", "text": "Don't. The API layer sends thousands of malformed requests. It refuses any address that is not this machine unless you name one test environment with --allow-host, and it only reads unless you pass --write."}}, {"@type": "Question", "name": "Is a finding a bug?", "acceptedAnswer": {"@type": "Answer", "text": "A crash from the API or fuzz layer is a bug: it comes with the command or input that reproduces it. A flag from reading the code is a candidate. The report says so, and the shortlist is short enough to read each one."}}, {"@type": "Question", "name": "Why does it say how much was reached?", "acceptedAnswer": {"@type": "Answer", "text": "Because \"no failures\" is not \"clean\". An endpoint that only ever answered \"not found\" was barely tested, and a fuzz target that never built did not pass. bughunt counts both instead of staying quiet."}}, {"@type": "Question", "name": "Which languages?", "acceptedAnswer": {"@type": "Answer", "text": "Reading code covers 30+ languages through Opengrep, including Ruby, JavaScript, TypeScript, Python, Go, Rust, Java, C and PHP. Fuzz targets run for Rust and Go today. The API layer does not care what the server is written in."}}]}</script>
+<script type="application/ld+json">{"@context": "https://schema.org", "@type": "FAQPage", "mainEntity": [{"@type": "Question", "name": "Does bughunt send my code anywhere?", "acceptedAnswer": {"@type": "Answer", "text": "No. Everything runs on your machine and there is no telemetry. The only downloads are the tools it runs: the scanner's rules from GitHub on the first scan, and Schemathesis through uvx on the first API run."}}, {"@type": "Question", "name": "Does it replace a penetration test?", "acceptedAnswer": {"@type": "Answer", "text": "No. It finds the bugs that tools can find, cheaply and on every change, so that people can spend their time on the ones tools cannot: broken business rules, missing permission checks between two customers, design mistakes."}}, {"@type": "Question", "name": "Can I point it at production?", "acceptedAnswer": {"@type": "Answer", "text": "Don't. The API layer sends thousands of malformed requests. It refuses any address that is not this machine unless you name one test environment with --allow-host, and it only reads unless you pass --write."}}, {"@type": "Question", "name": "Is a finding a bug?", "acceptedAnswer": {"@type": "Answer", "text": "A crash from the API or fuzz layer is a bug: it comes with the command or input that reproduces it. A flag from reading the code is a candidate. The report says so, and the shortlist is short enough to read each one."}}, {"@type": "Question", "name": "Why does it say how much was reached?", "acceptedAnswer": {"@type": "Answer", "text": "Because \"no failures\" is not \"clean\". An endpoint that only ever answered \"not found\" was barely tested, and a fuzz target that never built did not pass. bughunt counts both instead of staying quiet."}}, {"@type": "Question", "name": "Which languages?", "acceptedAnswer": {"@type": "Answer", "text": "Reading code covers 30+ languages through Opengrep. Fuzz targets are found and run for Rust, Go, Python, JavaScript, TypeScript, Ruby, Java, C, C++ and PHP, and any other fuzzer can be named as a command. The API layer does not care what the server is written in."}}, {"@type": "Question", "name": "Is bughunt itself checked?", "acceptedAnswer": {"@type": "Answer", "text": "Yes, with itself. It has fuzz targets for its own parsers, which found two bugs in its own code in under 20 seconds each, and an independent review of version 0.2.0 found more. All are written up, with the fixes."}}]}</script>
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
-<header class="top"><div class="wrap"><a class="brand" href="./"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="14" cy="14" r="9" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="14" cy="14" r="3" fill="currentColor"/><path d="M21 21l8 8" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/></svg>bughunt</a><nav aria-label="Main"><a href="install.html">Install</a><a href="scan.html">Read the code</a><a href="api.html">Attack an API</a><a href="fuzz.html">Fuzz</a><a href="ci.html">Use in CI</a><a href="https://github.com/sundarshahi/bughunt">GitHub</a></nav></div></header>
+<header class="top"><div class="wrap"><a class="brand" href="./"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="14" cy="14" r="9" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="14" cy="14" r="3" fill="currentColor"/><path d="M21 21l8 8" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/></svg>bughunt</a><nav aria-label="Main"><a href="install.html">Install</a><a href="scan.html">Read the code</a><a href="api.html">Attack an API</a><a href="fuzz.html">Fuzz</a><a href="reports.html">Reports</a><a href="ci.html">Use in CI</a><a href="https://github.com/sundarshahi/bughunt">GitHub</a></nav></div></header>
 <main id="main">
 <div class="wrap">
 <section class="hero">
 <h1>Find bugs three ways, with one command</h1>
-<p class="lede">No single technique finds every bug. bughunt reads your code, attacks your running API and fuzzes your parsers, then gives you one short list worth reading, and tells you honestly what it did not reach.</p>
+<p class="lede">No single technique finds every bug. bughunt reads your code, attacks your running API and fuzzes your parsers, then gives you one report: a short list worth reading, what to do about each finding, and an honest account of what it did not reach.</p>
 <div class="install"><pre><code>curl -fsSL https://raw.githubusercontent.com/sundarshahi/bughunt/main/install.sh | sh</code></pre><p>macOS and Linux. Any language. <a href="install.html">Other ways to install</a></p></div>
-<div class="actions"><a class="btn primary" href="install.html">Install bughunt</a><a href="scan.html">See what it finds</a></div>
+<div class="actions"><a class="btn primary" href="install.html">Install bughunt</a><a href="sample-report.html">See a report</a></div>
 </section>
 
 <section class="section" aria-labelledby="flow-h">
 <h2 id="flow-h">Three layers, one report</h2>
 <div class="flow">
 <figure><figcaption>Read the code: <code>bughunt scan .</code></figcaption><pre>4,210 raw flags in 1,930 files; <span class="hl">12 worth reading</span>
-left out: 3,902 style or housekeeping,
+left out: 2,140 style, 1,762 broad rules,
   296 in files that are not shipped
 
 <span class="hl">HIGH</span> sql-injection
   app/models/order.rb:41</pre></figure>
-<figure><figcaption>Attack the API: <code>bughunt api --url …</code></figcaption><pre>120 operations tested with 1,430 requests
+<figure><figcaption>Attack the API: <code>bughunt api --url …</code></figcaption><pre>120 operations, 1,430 generated cases
   41 only ever answered "not found"
   <span class="hl">at most 67 were really exercised</span>
 
@@ -50,7 +50,7 @@ clean   request  220,766 inputs
 <span class="hl">FAILED  mask</span>
 
 <span class="hl">HIGH</span> fuzz-failure  mask
-  panicked at fuzz_targets/mask.rs:21</pre></figure>
+  the target failed after 412 inputs</pre></figure>
 </div>
 </section>
 
@@ -61,8 +61,8 @@ clean   request  220,766 inputs
 <div><h3>Honest about coverage</h3><p>An endpoint that only said "not found" was not tested. A fuzz target that never built did not pass. Each report says how much was really reached.</p></div>
 <div><h3>Only new findings</h3><p>Review the list once and record it. After that, only new flags are reported, even when the code around the old ones moves.</p></div>
 <div><h3>Safe by default</h3><p>The API layer refuses any host but this machine, only reads unless told otherwise, and never puts your login token on a command line.</p></div>
-<div><h3>Made for CI</h3><p>Text, JSON or SARIF. Exit status 0 for nothing found, 1 for findings, 2 for could not run. "Could not run" is never reported as "clean".</p></div>
-<div><h3>Any language</h3><p>Reading code covers 30+ languages. The API layer does not care what the server is written in. Fuzz targets run for Rust and Go, with more to come.</p></div>
+<div><h3>A report you can send</h3><p>Each finding comes with its evidence and what to do about it. Read it in the terminal, post it on a pull request, send it as one HTML page, or feed it to a dashboard as SARIF.</p></div>
+<div><h3>Any language</h3><p>Reading code covers 30+ languages. Fuzz targets are found and run for Rust, Go, Python, JavaScript, TypeScript, Ruby, Java, C, C++ and PHP. Any other fuzzer can be named as a command.</p></div>
 </div>
 </section>
 
@@ -70,14 +70,14 @@ clean   request  220,766 inputs
 <h2 id="who-h">Who it's for</h2>
 <ul>
 <li><strong>Developers</strong> who want the crash found on their own machine, with the command that reproduces it.</li>
-<li><strong>Teams</strong> who want every pull request checked without a wall of warnings nobody reads. <a href="ci.html">Use it in CI</a>.</li>
+<li><strong>Teams</strong> who want every pull request checked without a wall of warnings nobody reads. "Could not run" is never reported as "clean". <a href="ci.html">Use it in CI</a>.</li>
 <li><strong>Security reviewers</strong> who want the tool-findable bugs out of the way before the human work starts.</li>
 </ul>
 </section>
 
 <section class="section prose" aria-labelledby="faq-h">
 <h2 id="faq-h">Questions</h2>
-<details><summary>Does bughunt send my code anywhere?</summary><p>No. Everything runs on your machine and there is no telemetry. The only downloads are the tools it runs: the scanner&#x27;s rules from GitHub on the first scan, and Schemathesis through uvx on the first API run.</p></details><details><summary>Does it replace a penetration test?</summary><p>No. It finds the bugs that tools can find, cheaply and on every change, so that people can spend their time on the ones tools cannot: broken business rules, missing permission checks between two customers, design mistakes.</p></details><details><summary>Can I point it at production?</summary><p>Don&#x27;t. The API layer sends thousands of malformed requests. It refuses any address that is not this machine unless you name one test environment with --allow-host, and it only reads unless you pass --write.</p></details><details><summary>Is a finding a bug?</summary><p>A crash from the API or fuzz layer is a bug: it comes with the command or input that reproduces it. A flag from reading the code is a candidate. The report says so, and the shortlist is short enough to read each one.</p></details><details><summary>Why does it say how much was reached?</summary><p>Because &quot;no failures&quot; is not &quot;clean&quot;. An endpoint that only ever answered &quot;not found&quot; was barely tested, and a fuzz target that never built did not pass. bughunt counts both instead of staying quiet.</p></details><details><summary>Which languages?</summary><p>Reading code covers 30+ languages through Opengrep, including Ruby, JavaScript, TypeScript, Python, Go, Rust, Java, C and PHP. Fuzz targets run for Rust and Go today. The API layer does not care what the server is written in.</p></details>
+<details><summary>Does bughunt send my code anywhere?</summary><p>No. Everything runs on your machine and there is no telemetry. The only downloads are the tools it runs: the scanner&#x27;s rules from GitHub on the first scan, and Schemathesis through uvx on the first API run.</p></details><details><summary>Does it replace a penetration test?</summary><p>No. It finds the bugs that tools can find, cheaply and on every change, so that people can spend their time on the ones tools cannot: broken business rules, missing permission checks between two customers, design mistakes.</p></details><details><summary>Can I point it at production?</summary><p>Don&#x27;t. The API layer sends thousands of malformed requests. It refuses any address that is not this machine unless you name one test environment with --allow-host, and it only reads unless you pass --write.</p></details><details><summary>Is a finding a bug?</summary><p>A crash from the API or fuzz layer is a bug: it comes with the command or input that reproduces it. A flag from reading the code is a candidate. The report says so, and the shortlist is short enough to read each one.</p></details><details><summary>Why does it say how much was reached?</summary><p>Because &quot;no failures&quot; is not &quot;clean&quot;. An endpoint that only ever answered &quot;not found&quot; was barely tested, and a fuzz target that never built did not pass. bughunt counts both instead of staying quiet.</p></details><details><summary>Which languages?</summary><p>Reading code covers 30+ languages through Opengrep. Fuzz targets are found and run for Rust, Go, Python, JavaScript, TypeScript, Ruby, Java, C, C++ and PHP, and any other fuzzer can be named as a command. The API layer does not care what the server is written in.</p></details><details><summary>Is bughunt itself checked?</summary><p>Yes, with itself. It has fuzz targets for its own parsers, which found two bugs in its own code in under 20 seconds each, and an independent review of version 0.2.0 found more. All are written up, with the fixes.</p></details>
 </section>
 </div>
 </main>

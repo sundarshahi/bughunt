@@ -1,0 +1,66 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>What bughunt has found</title>
+<meta name="description" content="Bugs bughunt found in real code, including its own, and what an independent review found in bughunt 0.2.0.">
+<link rel="canonical" href="https://sundarshahi.github.io/bughunt/found.html">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<meta name="theme-color" content="#1f6f78">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="bughunt">
+<meta property="og:title" content="What bughunt has found">
+<meta property="og:description" content="Bugs bughunt found in real code, including its own, and what an independent review found in bughunt 0.2.0.">
+<meta property="og:url" content="https://sundarshahi.github.io/bughunt/found.html">
+<meta name="twitter:card" content="summary">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="wrap"><a class="brand" href="./"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="14" cy="14" r="9" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="14" cy="14" r="3" fill="currentColor"/><path d="M21 21l8 8" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/></svg>bughunt</a><nav aria-label="Main"><a href="install.html">Install</a><a href="scan.html">Read the code</a><a href="api.html">Attack an API</a><a href="fuzz.html">Fuzz</a><a href="reports.html">Reports</a><a href="ci.html">Use in CI</a><a href="https://github.com/sundarshahi/bughunt">GitHub</a></nav></div></header>
+<main id="main"><div class="wrap doc"><aside><h2>Docs</h2><nav aria-label="Docs"><a href="install.html">Install</a><a href="scan.html">Read the code</a><a href="api.html">Attack an API</a><a href="fuzz.html">Fuzz</a><a href="reports.html">Reports</a><a href="ci.html">Use in CI</a><a href="settings.html">Settings</a><a href="safety.html">Safety</a><a href="found.html" aria-current="page">What it has found</a></nav></aside><article>
+
+<h1>What it has found</h1>
+<p class="lede">A bug finder should show its work, and should be the first thing it is pointed at. This page lists what bughunt found in real code, what it found in itself, and what a reviewer found in bughunt that it had missed.</p>
+<h2>In its own code, by fuzzing</h2>
+<p>bughunt has <a href="https://github.com/sundarshahi/bughunt/tree/main/fuzz">fuzz targets for its own parsers</a>. The first run found two bugs in under 20 seconds each.</p>
+<div class="table-scroll"><table>
+<thead><tr><th>Target and promise</th><th>What broke it</th><th>Fix</th></tr></thead>
+<tbody>
+<tr><td><strong>host</strong>: whatever bughunt reads as "this machine", a browser-grade address parser reads the same way</td><td><code>http://[::1]example.com/</code> and <code>http://[127.0.0.1]</code> were accepted as this machine: text after a bracket was ignored, and a bracket was accepted around a plain address. Later, after 100,000 inputs, a name with a malformed international label.</td><td>An address must now have one plain shape. Anything else is refused, not interpreted.</td></tr>
+<tr><td><strong>routes</strong>: any routes listing becomes a description that holds together</td><td>A route such as <code>/time/12:30</code> put a stray <code>:</code> into the description, and <code>:30</code> was read as a parameter.</td><td>A route that cannot be described truthfully is left out, and counted.</td></tr>
+</tbody></table></div>
+<p>The inputs that broke each target are kept as seeds, so every run tests them again.</p>
+<h2>In bughunt 0.2.0, by an independent review</h2>
+<p>A reviewer who had not written the code was asked to break each promise in the documentation, and to prove each break by running it. These are the ones that mattered. All are fixed in 0.3.0, each with a test that fails without the fix.</p>
+<div class="table-scroll"><table>
+<thead><tr><th>Promise</th><th>How it broke</th><th>Fix</th></tr></thead>
+<tbody>
+<tr><td>"Only GET unless <code>--write</code>"</td><td>The attack tool also tries each path with the methods it does not list. On a read-only run that meant DELETE, POST, PUT and PATCH to real routes, with the login token.</td><td>That probing is off for read-only runs. Proven against a server that records every method: 0.2.0 sent seven kinds, 0.3.0 sends GET only.</td></tr>
+<tr><td>"Only this machine"</td><td>A proxy variable in the environment carried every request to the proxy. A settings file in the working folder could load code and set a proxy. Flags after <code>--</code> could change the address. A description could fetch part of itself from another host.</td><td>Proxies are not used for a local address; bughunt always passes its own settings file; only pacing and narrowing flags are passed on; remote references are refused.</td></tr>
+<tr><td>"The token never appears in a report"</td><td>When the server echoed the token back in an error, it went into the report and the logs.</td><td>The token is filtered from everything bughunt keeps.</td></tr>
+<tr><td>"Could not run is never nothing found"</td><td>A scanner that failed reported "0 raw flags" with exit status 0. A Go package that did not compile reported "no fuzz targets".</td><td>Both are failures now, and exit status 2 covers "part of this did not run".</td></tr>
+<tr><td>"What is left out is counted"</td><td>A scanned repo could hide a finding with a comment, with its own ignore file, or with an export setting, and nothing counted it.</td><td>None of the three is honoured.</td></tr>
+<tr><td>"Only style rules are left out"</td><td>The list of rules left out by default included 18 security rules that flag every use of a common construct, counted as "style".</td><td>They are counted on their own line as broad security rules, and <code>--broad</code> shows them.</td></tr>
+<tr><td>The list of routes never to call</td><td>It matched inside words: "sso" hid <code>/lessons</code>, and "auth" switched the login check off for <code>/authors</code>.</td><td>Words match whole name parts, and what the list leaves out is counted.</td></tr>
+</tbody></table></div>
+<p>The full list, including the smaller ones, is in the <a href="https://github.com/sundarshahi/bughunt/blob/main/CHANGELOG.md">changelog</a>.</p>
+<h2>In parda, by fuzzing</h2>
+<p><a href="https://github.com/sundarshahi/parda">parda</a> masks secrets and personal data before AI coding tools send them. Its fuzz targets check promises such as "a value that was found is gone from what leaves". Two bugs, each with a fix and a test:</p>
+<ul>
+<li><strong>A stall.</strong> A long run of numbers, such as a pasted table, made one check take time with the cube of the run's length: 1.7 seconds for 4 KB of digits.</li>
+<li><strong>A leak.</strong> A secret found by the name beside it (<code>DB_PASSWORD=…</code>) was masked there, but left unmasked where the same request repeated it bare.</li>
+</ul>
+<h2>What this says about the method</h2>
+<ul>
+<li><strong>A promise beats "did not crash".</strong> None of the fuzz findings above was a crash in the usual sense. Each was a stated promise that an input broke.</li>
+<li><strong>A second reader finds what a single one cannot.</strong> The host guard looked right to its author and passed its tests. Comparing it with another parser found the gap in seconds.</li>
+<li><strong>Run it; do not reason about it.</strong> The review's most serious finding was in behaviour nobody had watched: which methods the attack tool really sends. It was found by logging what a server received.</li>
+<li><strong>Tools miss things.</strong> The review found problems the fuzz targets had no promise for. That is why bughunt is one of three layers, and why it <a href="index.html">does not replace</a> a person reading the code.</li>
+</ul>
+
+</article></div></main>
+<footer class="foot"><div class="wrap"><span>bughunt is free and open source (MIT or Apache-2.0). No paid plan, no accounts, no telemetry.</span><span><a href="https://github.com/sundarshahi/bughunt">Source</a> · <a href="https://github.com/sundarshahi/bughunt/blob/main/CONTRIBUTING.md">Contribute</a> · <a href="safety.html#report">Report a security issue</a></span></div></footer>
+</body>
+</html>

@@ -4,8 +4,10 @@ on:
   push:
     tags: ["v*"]
 
+# Building runs every dependency's build script: those jobs can only read. Only the last job,
+# which runs nothing but `gh`, may write the release.
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -19,6 +21,11 @@ jobs:
     runs-on: ${{ matrix.os }}
     steps:
       - uses: actions/checkout@v7
+        with:
+          persist-credentials: false
+      - name: The tag is the version in Cargo.toml
+        shell: bash
+        run: test "v$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)" = "$GITHUB_REF_NAME"
       - run: rustup target add ${{ matrix.target }}
       - if: contains(matrix.target, 'musl')
         run: sudo apt-get update && sudo apt-get install -y musl-tools
@@ -37,6 +44,8 @@ jobs:
   publish:
     needs: build
     runs-on: ubuntu-latest
+    permissions:
+      contents: write
     steps:
       - uses: actions/download-artifact@v7
         with:

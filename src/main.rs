@@ -1,26 +1,14 @@
-//! bughunt: find bugs in any product three ways. Read the code, attack the running API, fuzz the parsers.
-
-mod api;
-mod config;
-mod doctor;
-mod finding;
-mod fuzz;
-mod output;
-mod scan;
-mod tools;
-
-use clap::{Parser, Subcommand, ValueEnum};
+use bughunt::{api, audit, doctor, fuzz, output, scan, tools, Ctx, Format};
+use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 use std::process::ExitCode;
-
-pub type Result<T> = std::result::Result<T, String>;
 
 #[derive(Parser)]
 #[command(
     name = "bughunt",
     version,
     about = "Find bugs in any product three ways: read the code, attack the running API, fuzz the parsers",
-    after_help = "Exit status: 0 nothing found, 1 findings, 2 could not run."
+    after_help = "Exit status: 0 nothing found, 1 findings, 2 could not run (in whole or in part)."
 )]
 struct Cli {
     #[command(subcommand)]
@@ -43,35 +31,28 @@ struct Cli {
 enum Cmd {
     /// What is installed, and how to get the rest
     Doctor,
+    /// Every layer that can run on this repo, as one report
+    Audit(audit::Args),
     /// Read the code (Opengrep, 30+ languages) and list what is worth a person's time
     Scan(scan::Args),
     /// Attack a running API (Schemathesis): server errors and missing login checks
     Api(api::Args),
-    /// Run the repo's own fuzz targets (Rust cargo-fuzz, Go native)
+    /// Run the repo's own fuzz targets (Rust, Go, Python, JavaScript, Ruby, Java, C/C++, PHP)
     Fuzz(fuzz::Args),
-}
-
-#[derive(Clone, Copy, ValueEnum)]
-pub enum Format {
-    Text,
-    Json,
-    Sarif,
-}
-
-pub struct Ctx {
-    pub out_dir: PathBuf,
-    pub config: Option<PathBuf>,
 }
 
 fn main() -> ExitCode {
     let cli = Cli::parse();
     tools::extend_path();
-    let ctx = Ctx { out_dir: cli.out_dir.unwrap_or_else(tools::default_out_dir), config: cli.config };
+    let token = std::env::var(bughunt::TOKEN_ENV).ok();
+    std::env::remove_var(bughunt::TOKEN_ENV);
+    let ctx = Ctx { out_dir: cli.out_dir.unwrap_or_else(tools::default_out_dir), config: cli.config, token };
     let report = match cli.cmd {
         Cmd::Doctor => {
             doctor::run();
             return ExitCode::SUCCESS;
         }
+        Cmd::Audit(a) => audit::run(&a, &ctx),
         Cmd::Scan(a) => scan::run(&a, &ctx),
         Cmd::Api(a) => api::run(&a, &ctx),
         Cmd::Fuzz(a) => fuzz::run(&a, &ctx),
@@ -85,7 +66,11 @@ fn main() -> ExitCode {
     };
     let text = output::render(&report, cli.format);
     match &cli.output {
-        None => print!("{text}"),
+        None => {
+            // `bughunt scan . | head` closes the pipe early. That is not an error of ours.
+            use std::io::Write;
+            let _ = std::io::stdout().write_all(text.as_bytes());
+        }
         Some(path) => {
             if let Err(e) = std::fs::write(path, text) {
                 eprintln!("bughunt: could not write {}: {e}", path.display());
@@ -94,9 +79,13 @@ fn main() -> ExitCode {
             eprintln!("{} findings; report written to {}", report.findings.len(), path.display());
         }
     }
-    if report.findings.is_empty() {
-        ExitCode::SUCCESS
-    } else {
+    if !report.findings.is_empty() {
         ExitCode::from(1)
+    } else if report.incomplete() {
+        // A layer that did not run found nothing, which is not the same as nothing being there.
+        eprintln!("bughunt: part of this did not run; see the report");
+        ExitCode::from(2)
+    } else {
+        ExitCode::SUCCESS
     }
 }

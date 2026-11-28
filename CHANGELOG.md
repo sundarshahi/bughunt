@@ -1,5 +1,74 @@
 # Changelog
 
+## 0.3.0 — unreleased
+
+### Security: upgrade from 0.2.0
+
+Found by an independent review of 0.2.0 and by running bughunt on itself.
+
+- **`api` sent write requests on read-only runs.** Schemathesis also tries the methods a path does
+  not list, so DELETE, POST, PUT and PATCH were sent, with the login token, without `--write`.
+  That probing is now off unless `--write` is given. If you ran `bughunt api` 0.2.0 against a
+  database you care about, check it.
+- **A proxy variable could carry every request, and the token, to another host.** Proxy settings
+  are no longer used for a local address.
+- **A `schemathesis.toml` in the working folder was obeyed** when no token was given: it can load
+  code and redirect requests. bughunt now always passes its own settings file.
+- **Flags after `--` could change the address or the methods.** Only flags that pace or narrow a
+  run are passed on now.
+- **A description could fetch part of itself from another host** (`$ref: https://…`). Refused.
+- **A token the server echoed back appeared in the report and logs.** It is filtered everywhere.
+- **The host check accepted `http://[::1]example.com/` and `http://[127.0.0.1]`** as this machine
+  (found by bughunt's own fuzz target). An address must now have one plain shape; a login part,
+  escapes, text after a bracket or an impossible port is refused.
+- **A scanned repo could hide findings without being counted**: with a `nosemgrep` comment, with
+  its own ignore file, or with `export-ignore` when scanning a branch. None of the three works now.
+- **`BUGHUNT_TOKEN` was visible to every program bughunt ran**, including a repo's fuzz targets.
+  It is taken out of the environment at start.
+- **`install.sh` let the checksum file choose which file was checked.** It compares the two hashes
+  itself now.
+- The release workflow's build jobs can no longer write to the repository.
+
+### "Could not run" was sometimes reported as "nothing found"
+
+- A scanner that failed (a broken rule, out of memory) gave "0 raw flags", exit 0. Now exit 2.
+- An API run with the server down gave an empty finding, exit 1; a description with nothing to call
+  gave exit 0. Both are exit 2 now, and operations that could not be tested are listed.
+- A Go package that did not compile was reported as "no fuzz targets". It is a failure now.
+- Exit status 2 now also covers "part of this did not run".
+
+### New
+
+- **Fuzz runners for Python (Atheris), JavaScript and TypeScript (Jazzer.js), Ruby (Ruzzy), Java
+  (Jazzer), C and C++ (libFuzzer) and PHP (PHP-Fuzzer)**, beside Rust and Go. A repo with targets
+  in several languages has all of them run.
+- **Any other fuzzer through `[[fuzz.target]]`** in `bughunt.toml`, including AFL++ (`engine = "afl"`).
+- **`bughunt audit <repo>`**: every layer that can run, as one report.
+- **Written reports**: `--format markdown` for a pull request or job summary, `--format html` for
+  one self-contained page.
+- **Fix advice and weakness ids** (CWE, OWASP) on findings, in every format.
+- `scan --broad`, and a separate count for broad security rules. 0.2.0 counted them as "style".
+- A fuzz finding says how to replay the failing input.
+- SARIF now says what ran, what did not, and what was left out; API and fuzz findings have a
+  location, so a code-scanning upload accepts them.
+- `fuzz --only`, `fuzz.ignore_paths`, `fuzz.c_flags`, `fuzz.java_classpath`.
+- Schemathesis and the scanner's rules are pinned to the versions bughunt was tested with.
+
+### Changed
+
+- JSON reports have `sections` (per layer, with `ran`) in place of `summary`.
+- Fingerprints are made with SHA-256, so a baseline from 0.2.0 must be written again.
+- Rule names no longer depend on where the rules are kept or where bughunt is run from.
+- The lists of routes never called and of controllers that need no login match whole words:
+  "sso" no longer hides `/lessons`, and "auth" no longer switches the login check off for `/authors`.
+- `fuzz <repo> --seconds 0` is refused (to libFuzzer it means "forever").
+
+### How it is tested
+
+- Every language's runner is proven in CI against its real fuzzer on an example with one sound
+  target and one planted bug (`examples/`, `tests/e2e.sh`).
+- bughunt has fuzz targets for its own parsers and report writer (`fuzz/`), and runs on itself.
+
 ## 0.2.0 — 2026-11-28
 
 Rewritten from a shell script with Python helpers into one program.

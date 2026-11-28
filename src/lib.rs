@@ -1,0 +1,42 @@
+//! bughunt: find bugs in any product three ways. Read the code, attack the running API, fuzz the parsers.
+//!
+//! The library is what the `bughunt` program is made of. It is public so the fuzz targets in `fuzz/`
+//! can reach it; it is not a stable API.
+
+pub mod api;
+pub mod audit;
+pub mod config;
+pub mod doctor;
+pub mod finding;
+pub mod fuzz;
+pub mod output;
+pub mod scan;
+pub mod tools;
+
+use std::path::PathBuf;
+
+pub type Result<T> = std::result::Result<T, String>;
+
+#[derive(Clone, Copy, Debug, PartialEq, Eq, clap::ValueEnum)]
+pub enum Format {
+    /// For reading in a terminal
+    Text,
+    /// For scripts
+    Json,
+    /// For code-scanning dashboards (SARIF 2.1.0)
+    Sarif,
+    /// A written report for a pull request or a job summary
+    Markdown,
+    /// A written report as one self-contained page
+    Html,
+}
+
+pub struct Ctx {
+    pub out_dir: PathBuf,
+    pub config: Option<PathBuf>,
+    /// The login token for `api`, taken out of the environment at start so that nothing else
+    /// bughunt runs (a scanner, a repo's own fuzz targets) can read it.
+    pub token: Option<String>,
+}
+
+pub const TOKEN_ENV: &str = "BUGHUNT_TOKEN";

@@ -10,12 +10,18 @@ use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::{Command, Stdio};
 
-/// Style, translation and pinning rules: real, but not what a bug hunt is for. `--all` shows them.
-const NOISE: &str = "i18n|internationalized|props-spreading|package-dependencies|no-replaceall|stringify-keys\
-|html-in-template-string|lazy-load|props-in-state|missing-integrity|plaintext-http-link|javascript-(confirm|alert|prompt)\
-|missing-image-version|not-pinned|missing-user|detect-non-literal-fs-filename|path-join-resolve-traversal\
-|detect-non-literal-regexp|useless|unquoted|prefer-|missing-noopener|react-href-var|detect-non-literal-require\
-|code-string-concat|set-state-on-current-state|remove-package-cache|use-absolute-workdir|detailed-exceptions";
+/// Style and housekeeping rules: translation strings, formatting, tidiness. Real, but not what a
+/// bug hunt is for. `--all` shows them.
+const STYLE: &str =
+    "i18n|internationalized|props-spreading|package-dependencies|no-replaceall|stringify-keys|lazy-load\
+|props-in-state|javascript-(confirm|alert|prompt)|missing-image-version|useless|prefer-|set-state-on-current-state\
+|remove-package-cache|use-absolute-workdir";
+/// Security rules that flag every use of a common construct (any file path built from a variable,
+/// any link opened in a new tab). On a real codebase they bury the shortlist, so they are counted
+/// on their own line and shown with `--broad` or `--all`. They are not style, and are not called it.
+const BROAD: &str = "html-in-template-string|missing-integrity|plaintext-http-link|not-pinned|missing-user\
+|detect-non-literal-fs-filename|path-join-resolve-traversal|detect-non-literal-regexp|unquoted|missing-noopener\
+|react-href-var|detect-non-literal-require|code-string-concat|detailed-exceptions";
 /// Build scripts, fixtures and generated output are not shipped code.
 const NOT_SHIPPED: &str = r"(^|/)(scripts|tools|fixtures|public|docs|site|db/seeds|lib/tasks|testdata)/|\.min\.";
 /// Folders in the rules repo that are not rules.
@@ -23,6 +29,8 @@ const NOT_RULES: [&str; 4] = ["scripts", "stats", "trusted_python", "libsonnet"]
 const EXCLUDES: [&str; 10] =
     ["spec", "test", "tests", "__tests__", "e2e", "*.test.*", "*.spec.*", "node_modules", "vendor", "target"];
 const RULES_REPO: &str = "https://github.com/opengrep/opengrep-rules.git";
+/// The rules this version was tested with. Everyone on one bughunt version reads the same rules.
+const RULES_COMMIT: &str = "f1d2b562b414783763fd02a6ed2736eaed622efa";
 
 #[derive(clap::Args)]
 pub struct Args {
@@ -37,6 +45,9 @@ pub struct Args {
     /// Show everything, including style rules and files that are not shipped
     #[arg(long)]
     pub all: bool,
+    /// Also show the broad security rules that flag every use of a common construct
+    #[arg(long)]
+    pub broad: bool,
     /// Findings already reviewed: only new ones are reported
     #[arg(long, value_name = "FILE")]
     pub baseline: Option<PathBuf>,
@@ -83,17 +94,32 @@ struct Extra {
     severity: String,
     #[serde(default)]
     lines: String,
+    /// The rule's own suggested replacement, when it has one.
+    #[serde(default)]
+    fix: Option<String>,
+    #[serde(default)]
+    metadata: serde_json::Value,
 }
 
 pub struct Filters {
     noise: Regex,
+    broad: Regex,
     not_shipped: Regex,
+}
+
+/// What to show beyond the shortlist.
+#[derive(Clone, Copy, PartialEq)]
+pub enum Show {
+    Shortlist,
+    Broad,
+    All,
 }
 
 impl Filters {
     pub fn new(cfg: &config::Scan) -> Result<Self> {
         Ok(Filters {
-            noise: pattern(NOISE, &cfg.ignore_rules, "scan.ignore_rules")?,
+            noise: pattern(STYLE, &cfg.ignore_rules, "scan.ignore_rules")?,
+            broad: Regex::new(BROAD).map_err(|e| e.to_string())?,
             not_shipped: pattern(NOT_SHIPPED, &cfg.ignore_paths, "scan.ignore_paths")?,
         })
     }
@@ -104,6 +130,7 @@ pub struct Triage {
     pub findings: Vec<Finding>,
     pub raw: usize,
     pub noise: usize,
+    pub broad: usize,
     pub not_shipped: usize,
 }
 
@@ -135,6 +162,7 @@ pub fn run(a: &Args, ctx: &Ctx) -> Result<Report> {
     let name = tools::dir_name(&repo);
     let out = ctx.out_dir.join(&name);
     fs::create_dir_all(&out).map_err(|e| format!("could not create {}: {e}", out.display()))?;
+    let out = out.canonicalize().map_err(|e| format!("{}: {e}", out.display()))?;
     let src = match &a.git_ref {
         Some(r) => export(&repo, r, &out.join("src"))?,
         None => repo.clone(),
@@ -144,23 +172,47 @@ pub fn run(a: &Args, ctx: &Ctx) -> Result<Report> {
     let log = out.join("scan.log");
     let _ = fs::remove_file(&json);
     let mut cmd = tools::niced("opengrep");
-    cmd.arg("scan");
+    // Run from the rules folder with each rule set named by its folder, so a rule is called
+    // `python.lang.security…` wherever the rules are kept and wherever bughunt is run from.
+    cmd.current_dir(&rules).arg("scan");
     for dir in rule_dirs(&rules)? {
-        cmd.arg("-f").arg(dir);
+        cmd.arg("-f").arg(tools::dir_name(&dir));
     }
     cmd.args(["--taint-intrafile", "--jobs", &a.jobs.to_string(), "--severity", "ERROR", "--severity", "WARNING"]);
+    // The repo being scanned does not get to switch findings off: not with a comment on the
+    // line, and not with an ignore file of its own.
+    cmd.args(["--disable-nosem", "--semgrepignore-filename=.bughunt-uses-no-ignore-file"]);
     for e in EXCLUDES {
         cmd.args(["--exclude", e]);
     }
     cmd.args(["--exclude-minified-files", "--json", "-o"]).arg(&json).arg("--quiet").arg(&src);
-    tools::run_logged(&mut cmd, &log)?;
+    let ok = tools::run_logged(&mut cmd, &log)?;
     let text = fs::read_to_string(&json).map_err(|_| format!("the scan produced nothing; see {}", log.display()))?;
     let raw: Raw = serde_json::from_str(&text).map_err(|e| format!("{}: {e}", json.display()))?;
+    // A scan that broke is not a scan that found nothing.
+    let broke = raw.errors.iter().find(|e| e["level"] == "error");
+    if let Some(e) = broke {
+        let said = e["message"].as_str().or(e["type"].as_str()).unwrap_or("no reason given");
+        return Err(format!("the scanner failed: {}; see {}", tools::cut(said.trim(), 300), json.display()));
+    }
+    if !ok {
+        return Err(format!("the scanner stopped with an error; see {}", log.display()));
+    }
+    if raw.paths.scanned.is_empty() {
+        return Err(format!("the scanner read no files in {}", src.display()));
+    }
 
     let (files, unread) = (raw.paths.scanned.len(), raw.errors.len());
-    let mut t = triage(raw, &src, &rules, &filters, a.all);
+    let show = match (a.all, a.broad) {
+        (true, _) => Show::All,
+        (false, true) => Show::Broad,
+        (false, false) => Show::Shortlist,
+    };
+    let mut t = triage(raw, &src, &rules, &filters, show);
     let mut report = Report::new("scan", name, out.display().to_string());
+    report.open("scan", "Read the code");
     report.suppressed.noise = t.noise;
+    report.suppressed.broad = t.broad;
     report.suppressed.not_shipped = t.not_shipped;
 
     if let Some(path) = &baseline_path {
@@ -168,7 +220,7 @@ pub fn run(a: &Args, ctx: &Ctx) -> Result<Report> {
             let all = Baseline { version: 1, fingerprints: t.findings.iter().map(|f| f.fingerprint.clone()).collect() };
             let body = serde_json::to_string_pretty(&all).map_err(|e| e.to_string())?;
             fs::write(path, body + "\n").map_err(|e| format!("could not write {}: {e}", path.display()))?;
-            report.summary.push(format!("{} findings written to {} as reviewed", t.findings.len(), path.display()));
+            report.say(format!("{} findings written to {} as reviewed", t.findings.len(), path.display()));
             return Ok(report);
         }
         let known = read_baseline(path)?;
@@ -178,7 +230,7 @@ pub fn run(a: &Args, ctx: &Ctx) -> Result<Report> {
     }
 
     let high = t.findings.iter().filter(|f| f.severity == Severity::High).count();
-    report.summary.push(format!(
+    report.say(format!(
         "{} raw flags in {} files; {} worth reading ({high} from high-confidence rules)",
         t.raw,
         files,
@@ -186,19 +238,19 @@ pub fn run(a: &Args, ctx: &Ctx) -> Result<Report> {
     ));
     if !a.all {
         let s = &report.suppressed;
-        report.summary.push(format!(
-            "left out: {} style or housekeeping, {} in files that are not shipped, {} already reviewed",
-            s.noise, s.not_shipped, s.baseline
+        report.say(format!(
+            "left out: {} style or housekeeping, {} from broad rules (--broad), {} in files that are not shipped, {} already reviewed",
+            s.noise, s.broad, s.not_shipped, s.baseline
         ));
     }
     if unread > 0 {
-        report.summary.push(format!(
+        report.say(format!(
             "{unread} files or rules the scanner could only partly read: listed under \"errors\" in {}",
             json.display()
         ));
     }
     if !t.findings.is_empty() {
-        report.summary.push("A flag is a candidate, not a bug: read the code behind each line.".into());
+        report.say("A flag is a candidate, not a bug: read the code behind each line.");
     }
     report.findings = t.findings;
     Ok(report)
@@ -225,13 +277,19 @@ fn not_a_way_out(repo: &Path, path: PathBuf) -> Result<PathBuf> {
     Ok(path)
 }
 
+/// The rules at the commit this version was tested with, and nothing newer.
 fn fetch_rules(rules: &Path) -> Result<()> {
     tools::need("git")?;
-    let ok = Command::new("git").args(["clone", "--depth", "1", "-q", RULES_REPO]).arg(rules).status();
-    match ok {
-        Ok(s) if s.success() => Ok(()),
-        _ => Err(format!("could not fetch the rules into {}", rules.display())),
+    let git = |args: &[&str]| Command::new("git").arg("-C").arg(rules).args(args).status().is_ok_and(|s| s.success());
+    fs::create_dir_all(rules).map_err(|e| format!("could not create {}: {e}", rules.display()))?;
+    if git(&["init", "-q"])
+        && git(&["fetch", "-q", "--depth", "1", RULES_REPO, RULES_COMMIT])
+        && git(&["checkout", "-q", "FETCH_HEAD"])
+    {
+        return Ok(());
     }
+    let _ = fs::remove_dir_all(rules);
+    Err(format!("could not fetch the rules into {}", rules.display()))
 }
 
 fn rule_dirs(rules: &Path) -> Result<Vec<PathBuf>> {
@@ -253,6 +311,9 @@ fn rule_dirs(rules: &Path) -> Result<Vec<PathBuf>> {
 }
 
 /// A clean copy of one branch: no node_modules, no untracked files, and the checkout is left alone.
+///
+/// Through a throwaway index, not `git archive`: an archive leaves out whatever the branch's own
+/// `.gitattributes` marks `export-ignore`, which would let a repo keep files from being read.
 fn export(repo: &Path, git_ref: &str, dest: &Path) -> Result<PathBuf> {
     if git_ref.starts_with('-') {
         return Err(format!("{git_ref:?} is not a branch or commit"));
@@ -260,20 +321,23 @@ fn export(repo: &Path, git_ref: &str, dest: &Path) -> Result<PathBuf> {
     let failed = || format!("could not export {git_ref} from {}", repo.display());
     let _ = fs::remove_dir_all(dest);
     fs::create_dir_all(dest).map_err(|e| format!("could not create {}: {e}", dest.display()))?;
-    let mut git = Command::new("git")
-        .arg("-C")
-        .arg(repo)
-        .args(["archive", "--format=tar", git_ref])
-        .stdout(Stdio::piped())
-        .stderr(Stdio::null())
-        .spawn()
-        .map_err(|_| failed())?;
-    let tar = Command::new("tar").arg("-x").arg("-C").arg(dest).stdin(git.stdout.take().ok_or_else(failed)?).status();
-    let git_ok = git.wait().map(|s| s.success()).unwrap_or(false);
-    if !git_ok || !tar.map(|s| s.success()).unwrap_or(false) {
-        return Err(failed());
-    }
-    dest.canonicalize().map_err(|_| failed())
+    let dest = dest.canonicalize().map_err(|_| failed())?;
+    let index = dest.with_extension("index");
+    let _ = fs::remove_file(&index);
+    let git = |args: &[&str]| {
+        let run = Command::new("git")
+            .arg("-C")
+            .arg(repo)
+            .args(args)
+            .env("GIT_INDEX_FILE", &index)
+            .stderr(Stdio::null())
+            .status();
+        run.is_ok_and(|s| s.success())
+    };
+    let prefix = format!("--prefix={}/", dest.display());
+    let done = git(&["read-tree", git_ref]) && git(&["checkout-index", "-a", &prefix]);
+    let _ = fs::remove_file(&index);
+    done.then_some(dest).ok_or_else(failed)
 }
 
 fn read_baseline(path: &Path) -> Result<BTreeSet<String>> {
@@ -294,18 +358,39 @@ fn rule_id(check_id: &str, rules: &Path) -> String {
     }
 }
 
-fn code_line(r: &RawResult) -> String {
+fn code_line(r: &RawResult, root: &Path) -> String {
     let given = r.extra.lines.trim();
     let line = if given.is_empty() || given == "requires login" {
+        // Only ever from a plain file inside the folder that was scanned, whatever the scanner's output names.
+        let path = Path::new(&r.path);
+        let inside = path.starts_with(root) && path.symlink_metadata().is_ok_and(|m| m.is_file());
         let n = r.start.line.saturating_sub(1) as usize;
-        fs::read_to_string(&r.path).ok().and_then(|t| t.lines().nth(n).map(str::to_string)).unwrap_or_default()
+        let text = if inside { fs::read_to_string(path).ok() } else { None };
+        text.and_then(|t| t.lines().nth(n).map(str::to_string)).unwrap_or_default()
     } else {
         given.to_string()
     };
     line.split_whitespace().collect::<Vec<_>>().join(" ")
 }
 
-pub fn triage(raw: Raw, root: &Path, rules: &Path, f: &Filters, all: bool) -> Triage {
+/// Weakness ids and links from the rule: `CWE-89`, an OWASP category, where the rule is explained.
+fn references(metadata: &serde_json::Value) -> Vec<String> {
+    let list = |key: &str| -> Vec<String> {
+        match &metadata[key] {
+            serde_json::Value::String(s) => vec![s.clone()],
+            serde_json::Value::Array(a) => a.iter().filter_map(|v| v.as_str().map(str::to_string)).collect(),
+            _ => Vec::new(),
+        }
+    };
+    let mut out: Vec<String> =
+        list("cwe").iter().map(|c| c.split(':').next().unwrap_or(c).trim().to_string()).collect();
+    out.extend(list("owasp").into_iter().take(2).map(|o| format!("OWASP {o}")));
+    out.extend(list("references").into_iter().filter(|r| r.starts_with("https://")).take(2));
+    out.dedup();
+    out
+}
+
+pub fn triage(raw: Raw, root: &Path, rules: &Path, f: &Filters, show: Show) -> Triage {
     let mut t = Triage { raw: raw.results.len(), ..Triage::default() };
     let mut seen = HashSet::new();
     for r in &raw.results {
@@ -315,15 +400,19 @@ pub fn triage(raw: Raw, root: &Path, rules: &Path, f: &Filters, all: bool) -> Tr
         if !seen.insert((rule.clone(), rel.clone(), r.start.line)) {
             continue;
         }
-        if !all && f.noise.is_match(&rule) {
+        if show != Show::All && f.noise.is_match(&rule) {
             t.noise += 1;
             continue;
         }
-        if !all && f.not_shipped.is_match(&rel) {
+        if show == Show::Shortlist && f.broad.is_match(&rule) {
+            t.broad += 1;
+            continue;
+        }
+        if show != Show::All && f.not_shipped.is_match(&rel) {
             t.not_shipped += 1;
             continue;
         }
-        let code = code_line(r);
+        let code = code_line(r, root);
         t.findings.push(Finding {
             layer: "scan",
             severity: if r.extra.severity == "ERROR" { Severity::High } else { Severity::Medium },
@@ -335,6 +424,13 @@ pub fn triage(raw: Raw, root: &Path, rules: &Path, f: &Filters, all: bool) -> Tr
             line: Some(r.start.line),
             message: r.extra.message.clone(),
             evidence: vec![code],
+            fix: r
+                .extra
+                .fix
+                .as_ref()
+                .filter(|f| !f.trim().is_empty())
+                .map(|f| format!("The rule suggests replacing the flagged code with: {}", f.trim())),
+            references: references(&r.extra.metadata),
             rule,
         });
     }
@@ -360,7 +456,13 @@ mod tests {
 
     fn run(results: Vec<serde_json::Value>, cfg: &config::Scan, all: bool) -> Triage {
         let raw: Raw = serde_json::from_value(json!({"results": results, "paths": {"scanned": ["a", "b"]}})).unwrap();
-        triage(raw, Path::new("/work/shop"), Path::new(RULES), &Filters::new(cfg).unwrap(), all)
+        triage(
+            raw,
+            Path::new("/work/shop"),
+            Path::new(RULES),
+            &Filters::new(cfg).unwrap(),
+            if all { Show::All } else { Show::Shortlist },
+        )
     }
 
     fn sample() -> Vec<serde_json::Value> {
@@ -414,6 +516,34 @@ mod tests {
         };
         assert_eq!(at(10, "exec.Command(name)"), at(48, "\texec.Command(name)"));
         assert_ne!(at(10, "exec.Command(name)"), at(10, "exec.Command(other)"));
+    }
+
+    #[test]
+    fn a_finding_carries_its_weakness_ids_and_the_rules_fix() {
+        let mut one = flag("python.lang.security.exec", "run.py", 3, "exec(x)", "ERROR");
+        one["extra"]["fix"] = json!("ast.literal_eval(x)");
+        one["extra"]["metadata"] = json!({
+            "cwe": ["CWE-95: Improper Neutralization of Directives in Dynamically Evaluated Code"],
+            "owasp": ["A03:2021 - Injection", "A05:2025 - Injection", "ignored"],
+            "references": ["https://example.com/exec", "http://example.com/plain", "https://example.com/two", "https://example.com/three"],
+        });
+        let f =
+            run(vec![one, flag("go.lang.security.exec", "main.go", 1, "x", "ERROR")], &config::Scan::default(), false)
+                .findings;
+        let py = f.iter().find(|x| x.rule.starts_with("python")).unwrap();
+        assert_eq!(py.fix.as_deref(), Some("The rule suggests replacing the flagged code with: ast.literal_eval(x)"));
+        assert_eq!(
+            py.references,
+            [
+                "CWE-95",
+                "OWASP A03:2021 - Injection",
+                "OWASP A05:2025 - Injection",
+                "https://example.com/exec",
+                "https://example.com/two"
+            ]
+        );
+        let go = f.iter().find(|x| x.rule.starts_with("go")).unwrap();
+        assert!(go.fix.is_none() && go.references.is_empty());
     }
 
     #[test]

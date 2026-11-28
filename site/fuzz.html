@@ -4,7 +4,7 @@
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>Fuzz — bughunt fuzz</title>
-<meta name="description" content="bughunt fuzz runs the fuzz targets a repo already has, for Rust and Go, and explains how to write targets that find logic bugs, not only crashes.">
+<meta name="description" content="bughunt fuzz finds and runs a repo&#x27;s fuzz targets in Rust, Go, Python, JavaScript, TypeScript, Ruby, Java, C, C++ and PHP, or any fuzzer you name, and reports what crashed, hung or broke a promise.">
 <link rel="canonical" href="https://sundarshahi.github.io/bughunt/fuzz.html">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
@@ -12,38 +12,119 @@
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="bughunt">
 <meta property="og:title" content="Fuzz — bughunt fuzz">
-<meta property="og:description" content="bughunt fuzz runs the fuzz targets a repo already has, for Rust and Go, and explains how to write targets that find logic bugs, not only crashes.">
+<meta property="og:description" content="bughunt fuzz finds and runs a repo&#x27;s fuzz targets in Rust, Go, Python, JavaScript, TypeScript, Ruby, Java, C, C++ and PHP, or any fuzzer you name, and reports what crashed, hung or broke a promise.">
 <meta property="og:url" content="https://sundarshahi.github.io/bughunt/fuzz.html">
 <meta name="twitter:card" content="summary">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
-<header class="top"><div class="wrap"><a class="brand" href="./"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="14" cy="14" r="9" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="14" cy="14" r="3" fill="currentColor"/><path d="M21 21l8 8" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/></svg>bughunt</a><nav aria-label="Main"><a href="install.html">Install</a><a href="scan.html">Read the code</a><a href="api.html">Attack an API</a><a href="fuzz.html" aria-current="page">Fuzz</a><a href="ci.html">Use in CI</a><a href="https://github.com/sundarshahi/bughunt">GitHub</a></nav></div></header>
-<main id="main"><div class="wrap doc"><aside><h2>Docs</h2><nav aria-label="Docs"><a href="install.html">Install</a><a href="scan.html">Read the code</a><a href="api.html">Attack an API</a><a href="fuzz.html" aria-current="page">Fuzz</a><a href="ci.html">Use in CI</a><a href="settings.html">Settings</a><a href="safety.html">Safety</a></nav></aside><article>
+<header class="top"><div class="wrap"><a class="brand" href="./"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="14" cy="14" r="9" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="14" cy="14" r="3" fill="currentColor"/><path d="M21 21l8 8" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/></svg>bughunt</a><nav aria-label="Main"><a href="install.html">Install</a><a href="scan.html">Read the code</a><a href="api.html">Attack an API</a><a href="fuzz.html" aria-current="page">Fuzz</a><a href="reports.html">Reports</a><a href="ci.html">Use in CI</a><a href="https://github.com/sundarshahi/bughunt">GitHub</a></nav></div></header>
+<main id="main"><div class="wrap doc"><aside><h2>Docs</h2><nav aria-label="Docs"><a href="install.html">Install</a><a href="scan.html">Read the code</a><a href="api.html">Attack an API</a><a href="fuzz.html" aria-current="page">Fuzz</a><a href="reports.html">Reports</a><a href="ci.html">Use in CI</a><a href="settings.html">Settings</a><a href="safety.html">Safety</a><a href="found.html">What it has found</a></nav></aside><article>
 
 <h1>Fuzz</h1>
-<p class="lede"><code>bughunt fuzz</code> runs the fuzz targets a repo already has and reports any that crash, hang or break a promise.</p>
+<p class="lede"><code>bughunt fuzz</code> finds the fuzz targets a repo already has, in whatever languages it has them, runs each one, and reports any that crash, hang or break a promise.</p>
 <pre><code>bughunt fuzz ~/code/parser                 # 60 seconds per target
-bughunt fuzz ~/code/parser --seconds 600</code></pre>
-<h2>What it runs</h2>
+bughunt fuzz ~/code/parser --seconds 600
+bughunt fuzz ~/code/parser --only python,go</code></pre>
+<h2 id="languages">What it finds and runs</h2>
+<p>There is no layout to adopt. bughunt looks for what a harness for each fuzzer contains.</p>
 <div class="table-scroll"><table>
-<thead><tr><th>Language</th><th>It looks for</th><th>Runs with</th></tr></thead>
+<thead><tr><th>Language</th><th>Fuzzer</th><th>A target is</th></tr></thead>
 <tbody>
-<tr><td>Rust</td><td><code>fuzz/Cargo.toml</code> (the cargo-fuzz layout)</td><td>cargo-fuzz and libFuzzer</td></tr>
-<tr><td>Go</td><td><code>Fuzz*</code> functions in any package</td><td>Go's built-in fuzzer</td></tr>
-<tr><td>Node, Python, Ruby, C</td><td colspan="2">Not wired yet. <a href="https://github.com/sundarshahi/bughunt/blob/main/CONTRIBUTING.md">Help add one</a>.</td></tr>
+<tr><td>Rust</td><td>cargo-fuzz</td><td><code>fuzz/Cargo.toml</code>, the cargo-fuzz layout</td></tr><tr><td>Go</td><td>built in</td><td><code>func Fuzz…</code> in a <code>_test.go</code> file</td></tr><tr><td>Python</td><td>Atheris</td><td>a file that calls <code>atheris.Setup(</code></td></tr><tr><td>JavaScript and TypeScript</td><td>Jazzer.js</td><td>a <code>.js</code>, <code>.mjs</code>, <code>.cjs</code> or <code>.ts</code> file with "fuzz" in its path that exports <code>fuzz</code></td></tr><tr><td>Ruby</td><td>Ruzzy</td><td>a file that calls <code>Ruzzy.trace(</code> (it names the harness)</td></tr><tr><td>Java</td><td>Jazzer</td><td>a class with <code>fuzzerTestOneInput</code></td></tr><tr><td>C and C++</td><td>libFuzzer</td><td>a file with <code>LLVMFuzzerTestOneInput</code></td></tr><tr><td>PHP</td><td>PHP-Fuzzer</td><td>a file that calls <code>$config->setTarget(</code></td></tr>
+<tr><td>anything else</td><td>yours</td><td>a command in <code>bughunt.toml</code>: see <a href="#own">your own fuzzer</a></td></tr>
 </tbody></table></div>
-<p>For Rust it also uses <code>fuzz/seeds/&lt;target&gt;/</code> as starting inputs and the first <code>fuzz/*.dict</code> as a word list, when the repo has them.</p>
+<p>A repo with targets in several languages has all of them run. Every runner is proven on each change against the real fuzzer, on an <a href="https://github.com/sundarshahi/bughunt/tree/main/examples">example</a> with one sound target that must come out clean and one planted bug that must be found.</p>
+<h3>A target in each language</h3>
+<details><summary>Rust: a target, and what to install</summary><p><code>cargo install cargo-fuzz</code> and <code>rustup toolchain install nightly</code></p><pre><code>#![no_main]
+use libfuzzer_sys::fuzz_target;
+
+fuzz_target!(|data: &amp;[u8]| {
+    // A promise, not just &quot;did not crash&quot;:
+    assert_eq!(shop::decode(&amp;shop::encode(data)).as_deref(), Some(data));
+});</code></pre></details><details><summary>Go: a target, and what to install</summary><p>Install Go.</p><pre><code>func FuzzRoundTrip(f *testing.F) {
+    f.Add([]byte(&quot;order 41&quot;))                 // a real example to start from
+    f.Fuzz(func(t *testing.T, data []byte) {
+        back, err := Decode(Encode(data))
+        if err != nil || !bytes.Equal(back, data) {
+            t.Fatalf(&quot;%q does not round-trip&quot;, data)
+        }
+    })
+}</code></pre></details><details><summary>Python: a target, and what to install</summary><p><code>pip install atheris</code>. Point <code>BUGHUNT_PYTHON</code> at the Python that has it, if that is not <code>python3</code>.</p><pre><code>import sys
+import atheris
+
+with atheris.instrument_imports():
+    import shop
+
+def TestOneInput(data: bytes) -&gt; None:
+    assert shop.decode(shop.encode(data)) == data
+
+if __name__ == &quot;__main__&quot;:
+    atheris.Setup(sys.argv, TestOneInput)
+    atheris.Fuzz()</code></pre></details><details><summary>JavaScript and TypeScript: a target, and what to install</summary><p><code>npm install --save-dev @jazzer.js/core</code> in the repo. For <code>.ts</code> targets also <code>typescript</code>: bughunt compiles them first.</p><pre><code>const shop = require(&quot;../shop&quot;);
+
+module.exports.fuzz = function (data) {
+  if (!shop.decode(shop.encode(data)).equals(data)) {
+    throw new Error(&quot;the round trip changed the bytes&quot;);
+  }
+};</code></pre></details><details><summary>Ruby: a target, and what to install</summary><p><code>gem install ruzzy</code>, built with clang as its README describes. bughunt sets the preload it needs.</p><pre><code># fuzz_codec.rb: the file bughunt runs
+require &#x27;ruzzy&#x27;
+Ruzzy.trace(&#x27;fuzz_codec_harness.rb&#x27;)
+
+# fuzz_codec_harness.rb
+require &#x27;ruzzy&#x27;
+require_relative &#x27;../lib/shop&#x27;
+
+Ruzzy.fuzz(lambda do |data|
+  raise &#x27;the round trip changed the bytes&#x27; unless Shop.decode(Shop.encode(data)) == data
+  0
+end)</code></pre></details><details><summary>Java: a target, and what to install</summary><p>A JDK, and the <code>jazzer</code> launcher from its releases on your PATH. Name the project's classes in <code>fuzz.java_classpath</code>.</p><pre><code>public class CodecFuzzer {
+  public static void fuzzerTestOneInput(byte[] input) {
+    byte[] back = Codec.decode(Codec.encode(input));
+    if (!java.util.Arrays.equals(back, input)) {
+      throw new IllegalStateException(&quot;the round trip changed the bytes&quot;);
+    }
+  }
+}</code></pre></details><details><summary>C and C++: a target, and what to install</summary><p>LLVM's clang. Apple's clang has no libFuzzer; Homebrew's does, and bughunt looks for it. Name the project's sources in <code>fuzz.c_flags</code>.</p><pre><code>#include &quot;shop.h&quot;
+#include &lt;stdlib.h&gt;
+#include &lt;string.h&gt;
+
+int LLVMFuzzerTestOneInput(const uint8_t *data, size_t size) {
+  char *text = malloc(2 * size + 1);
+  uint8_t *back = malloc(size + 1);
+  shop_encode(data, size, text);
+  shop_decode(text, size, back);
+  if (memcmp(back, data, size) != 0) abort();
+  free(text);
+  free(back);
+  return 0;
+}</code></pre></details><details><summary>PHP: a target, and what to install</summary><p><code>php-fuzzer</code> on your PATH, or <code>BUGHUNT_PHP_FUZZER</code> pointing at <code>php-fuzzer.phar</code>.</p><pre><code>&lt;?php
+/** @var PhpFuzzer\Config $config */
+$config-&gt;setTarget(function (string $input) {
+    if (hex2bin(bin2hex($input)) !== $input) {
+        throw new Error(&#x27;the round trip changed the bytes&#x27;);
+    }
+});</code></pre></details>
+<h3>Seeds and word lists</h3>
+<p>If <code>fuzz/seeds/&lt;target&gt;/</code> or <code>&lt;target&gt;_seed_corpus/</code> exists, its files are the starting inputs. If <code>&lt;target&gt;.dict</code> sits beside the target, or there is a <code>fuzz/*.dict</code>, it is the word list. What the fuzzer learns is kept between runs, so each run starts where the last one stopped.</p>
 <h2>What a report looks like</h2>
 <pre><code>clean   decode   88,179 inputs
 clean   request  220,766 inputs
 FAILED  mask
 
 HIGH fuzz-failure         mask  | thread &#x27;&lt;unnamed&gt;&#x27; panicked at fuzz_targets/mask.rs:21:9:
+     the target failed after 412 inputs
+     a found value survived
      SUMMARY: libFuzzer: deadly signal
-     artifact_prefix=&#x27;fuzz/artifacts/mask/&#x27;; Test unit written to fuzz/artifacts/mask/crash-ab12</code></pre>
-<p>The file named on the last line is the input that broke the target. Keep it: it becomes your regression test.</p>
-<p>A target that never ran to the end, because it did not build or a toolchain is missing, is reported as <strong>failed</strong>, not clean.</p>
+     artifact_prefix=&#x27;fuzz/artifacts/mask/&#x27;; Test unit written to fuzz/artifacts/mask/crash-ab12
+     fix: Replay it with: cargo +nightly fuzz run mask fuzz/artifacts/mask/crash-ab12. Fix the cause, then keep the failing input with the target&#x27;s seeds so every run tests it again.</code></pre>
+<p>The finding names the input that broke the target and the command that replays it. Keep the input: it becomes your regression test.</p>
+<h3>Not run is not clean</h3>
+<ul>
+<li>A target that <strong>did not build</strong>, or failed before it tried any input, is reported as failed.</li>
+<li>If a language's fuzzer is <strong>not installed</strong>, its targets are listed as "did not run" with what to install, and the exit status is 2.</li>
+<li>Every run has a time limit, so one target that hangs cannot hold up the rest.</li>
+</ul>
 <h2 id="targets">Targets that find more than crashes</h2>
 <p>Blind random input is shallow: most of it is thrown out by the first check. A target earns its keep when it does three things.</p>
 <h3>1. Check a promise</h3>
@@ -51,35 +132,33 @@ HIGH fuzz-failure         mask  | thread &#x27;&lt;unnamed&gt;&#x27; panicked at
 <ul>
 <li><strong>round trip</strong>: decoding what you encoded gives the original back;</li>
 <li><strong>nothing survives</strong>: a value that was found and masked is gone from the output;</li>
-<li><strong>same answer either way</strong>: a stream gives the same result whole or cut into chunks.</li>
+<li><strong>same answer either way</strong>: a stream gives the same result whole or cut into chunks;</li>
+<li><strong>two readers agree</strong>: your parser and a second, independent one read the input the same way.</li>
 </ul>
-<pre><code>#![no_main]
-use libfuzzer_sys::fuzz_target;
-
-fuzz_target!(|text: &amp;str| {
-    let packed = shop::encode(text);
-    // A promise, not just &quot;did not crash&quot;:
-    assert_eq!(shop::decode(&amp;packed).as_deref(), Ok(text));
-});</code></pre>
-<pre><code>func FuzzParse(f *testing.F) {
-    f.Add(&quot;2026-11-28&quot;)                       // a real example to start from
-    f.Fuzz(func(t *testing.T, in string) {
-        d, err := Parse(in)
-        if err != nil {
-            return
-        }
-        if again, _ := Parse(d.String()); again != d {
-            t.Fatalf(&quot;%q does not round-trip&quot;, in)
-        }
-    })
-}</code></pre>
 <h3>2. Start from real examples</h3>
 <p>Give it a few real inputs and a word list of the tokens your format uses (keywords, delimiters, magic values). The fuzzer mutates those instead of guessing them from nothing.</p>
 <h3>3. Build structured input</h3>
-<p>For strict formats such as JSON or event streams, random bytes almost never parse. Generate a valid structure and let the fuzzer vary its fields (in Rust, derive <code>Arbitrary</code> for an input type).</p>
+<p>For strict formats such as JSON or event streams, random bytes almost never parse. Generate a valid structure and let the fuzzer vary its fields.</p>
+<h2 id="own">Your own fuzzer</h2>
+<p>Any fuzzer bughunt does not find by itself can be given as a command in <code>bughunt.toml</code>. This is AFL++:</p>
+<pre><code>[[fuzz.target]]
+name = &quot;decode&quot;
+build = [&quot;afl-clang-fast&quot;, &quot;-fsanitize=fuzzer&quot;, &quot;fuzz/decode.c&quot;, &quot;-o&quot;, &quot;{artifacts}/target&quot;]
+run = [&quot;afl-fuzz&quot;, &quot;-i&quot;, &quot;fuzz/seeds&quot;, &quot;-o&quot;, &quot;{artifacts}&quot;, &quot;-V&quot;, &quot;{seconds}&quot;, &quot;--&quot;, &quot;{artifacts}/target&quot;]
+engine = &quot;afl&quot;
+env = { AFL_NO_UI = &quot;1&quot; }</code></pre>
+<p><code>{seconds}</code>, <code>{corpus}</code> and <code>{artifacts}</code> are filled in. <code>engine</code> says how the result is read:</p>
+<div class="table-scroll"><table>
+<thead><tr><th><code>engine</code></th><th>The run failed when</th></tr></thead>
+<tbody>
+<tr><td><code>exit</code> (default)</td><td>the command exits with an error</td></tr>
+<tr><td><code>libfuzzer</code></td><td>its log has a failure summary or no final count, or it exits with an error</td></tr>
+<tr><td><code>afl</code></td><td>AFL++'s <code>fuzzer_stats</code> in <code>{artifacts}/default</code> counts a saved crash or hang, or is missing</td></tr>
+</tbody></table></div>
+<p>The same works for a Java project fuzzed through Maven or Gradle, or a C project with a build of its own.</p>
 <h2>How long to run</h2>
 <p>A minute per target on every pull request catches regressions. Ten minutes or more on a schedule goes deeper. Set a default for a repo in <a href="settings.html">Settings</a>.</p>
-<div class="note"><p><code>bughunt fuzz</code> builds and runs code from the repo. Run it only on code you would run the tests of.</p></div>
+<div class="note warn"><p><code>bughunt fuzz</code> builds and runs code from the repo, and the commands its <code>bughunt.toml</code> names. Run it only on code you would run the tests of. To look at code you do not trust, use <a href="scan.html">scan</a>.</p></div>
 
 </article></div></main>
 <footer class="foot"><div class="wrap"><span>bughunt is free and open source (MIT or Apache-2.0). No paid plan, no accounts, no telemetry.</span><span><a href="https://github.com/sundarshahi/bughunt">Source</a> · <a href="https://github.com/sundarshahi/bughunt/blob/main/CONTRIBUTING.md">Contribute</a> · <a href="safety.html#report">Report a security issue</a></span></div></footer>

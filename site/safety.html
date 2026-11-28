@@ -3,7 +3,7 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>Safety — what bughunt can do on your machine</title>
+<title>Safety — what bughunt does on your machine</title>
 <meta name="description" content="What bughunt reads, runs, writes and sends, the guards on the API layer, and how to report a security issue.">
 <link rel="canonical" href="https://sundarshahi.github.io/bughunt/safety.html">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
@@ -11,40 +11,53 @@
 <meta name="theme-color" content="#1f6f78">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="bughunt">
-<meta property="og:title" content="Safety — what bughunt can do on your machine">
+<meta property="og:title" content="Safety — what bughunt does on your machine">
 <meta property="og:description" content="What bughunt reads, runs, writes and sends, the guards on the API layer, and how to report a security issue.">
 <meta property="og:url" content="https://sundarshahi.github.io/bughunt/safety.html">
 <meta name="twitter:card" content="summary">
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
-<header class="top"><div class="wrap"><a class="brand" href="./"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="14" cy="14" r="9" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="14" cy="14" r="3" fill="currentColor"/><path d="M21 21l8 8" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/></svg>bughunt</a><nav aria-label="Main"><a href="install.html">Install</a><a href="scan.html">Read the code</a><a href="api.html">Attack an API</a><a href="fuzz.html">Fuzz</a><a href="ci.html">Use in CI</a><a href="https://github.com/sundarshahi/bughunt">GitHub</a></nav></div></header>
-<main id="main"><div class="wrap doc"><aside><h2>Docs</h2><nav aria-label="Docs"><a href="install.html">Install</a><a href="scan.html">Read the code</a><a href="api.html">Attack an API</a><a href="fuzz.html">Fuzz</a><a href="ci.html">Use in CI</a><a href="settings.html">Settings</a><a href="safety.html" aria-current="page">Safety</a></nav></aside><article>
+<header class="top"><div class="wrap"><a class="brand" href="./"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="14" cy="14" r="9" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="14" cy="14" r="3" fill="currentColor"/><path d="M21 21l8 8" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/></svg>bughunt</a><nav aria-label="Main"><a href="install.html">Install</a><a href="scan.html">Read the code</a><a href="api.html">Attack an API</a><a href="fuzz.html">Fuzz</a><a href="reports.html">Reports</a><a href="ci.html">Use in CI</a><a href="https://github.com/sundarshahi/bughunt">GitHub</a></nav></div></header>
+<main id="main"><div class="wrap doc"><aside><h2>Docs</h2><nav aria-label="Docs"><a href="install.html">Install</a><a href="scan.html">Read the code</a><a href="api.html">Attack an API</a><a href="fuzz.html">Fuzz</a><a href="reports.html">Reports</a><a href="ci.html">Use in CI</a><a href="settings.html">Settings</a><a href="safety.html" aria-current="page">Safety</a><a href="found.html">What it has found</a></nav></aside><article>
 
 <h1>Safety</h1>
 <p class="lede">A tool that attacks things should be boring about what it touches. This is everything bughunt does on your machine.</p>
+<div class="note warn"><p><strong>If you used <code>bughunt api</code> 0.2.0, upgrade.</strong> It sent write requests on runs that were meant to be read-only. <a href="found.html">What was wrong, and the fix</a>.</p></div>
 <h2>The guards on the API layer</h2>
 <ul>
-<li><strong>Only this machine.</strong> The address must be <code>localhost</code>, <code>127.0.0.1</code>, <code>::1</code>, <code>*.localhost</code> or <code>*.test</code>. You can allow one other host by name with <code>--allow-host</code>, for a test environment you own.</li>
-<li><strong>No tricks with the address.</strong> The host is read the way an HTTP client reads it, so <code>http://localhost:80@example.com/</code> is refused: it goes to <code>example.com</code>. An address that clients read differently from each other is refused, not guessed at.</li>
-<li><strong>Read-only.</strong> Only GET is sent unless you pass <code>--write</code>.</li>
-<li><strong>The token stays private.</strong> It is read from a file or <code>BUGHUNT_TOKEN</code> and handed over through the environment. It never appears on a command line, in the log or in the report.</li>
+<li><strong>Only this machine.</strong> The address must be <code>localhost</code>, <code>127.0.0.1</code>, <code>::1</code>, <code>*.localhost</code> or <code>*.test</code>, written plainly as <code>http://name:port/…</code>. You can allow one other host by name with <code>--allow-host</code>, for a test environment you own.</li>
+<li><strong>No tricks with the address.</strong> An address with a login part, escapes, text after a bracket or an impossible port is refused outright. <code>http://localhost:80@example.com/</code> goes to <code>example.com</code>, and different programs read such addresses differently, so there is no safe guess.</li>
+<li><strong>Read-only, really.</strong> Only GET is sent unless you pass <code>--write</code>. The usual probing of each path with methods it does not list is switched off, so no DELETE or POST is sent.</li>
+<li><strong>Nowhere else.</strong> Proxy settings are not used for a local address. A settings file lying in the working folder is not read. A description that pulls parts of itself from another host is refused. Only flags that pace or narrow a run may follow <code>--</code>.</li>
+<li><strong>The token stays private.</strong> It is read from a file or <code>BUGHUNT_TOKEN</code>, taken out of the environment at once, and handed over without ever being an argument. If the server echoes it back, it is filtered from the report, the log and the saved results.</li>
 </ul>
-<h2>What it reads, runs and writes</h2>
-<ul>
-<li>It runs as your own user and never asks for root. It collects no telemetry.</li>
-<li><code>scan</code> runs Opengrep on the folder you name. With <code>--ref</code> it exports that branch into its own folder and leaves your checkout alone. On the first scan it downloads the rules from <code>github.com/opengrep/opengrep-rules</code>.</li>
-<li><code>api</code> runs Schemathesis through <code>uvx</code>, which downloads it on first use, against the address you gave.</li>
-<li><code>fuzz</code> builds and runs code from the repo you name. Run it only on code you would run the tests of.</li>
-<li>It writes to <code>~/.cache/bughunt</code>, to the report file you name with <code>--output</code>, and to the baseline file you name. Nothing else.</li>
-</ul>
+<p><code>*.test</code> and <code>*.localhost</code> are names reserved for local use; where they point is up to your own machine's or network's name lookup.</p>
+<h2>What each command runs</h2>
+<div class="table-scroll"><table>
+<thead><tr><th>Command</th><th>Runs code from the repo?</th><th>Safe on code you do not trust?</th></tr></thead>
+<tbody>
+<tr><td><code>scan</code></td><td>No. It reads files.</td><td>Yes, without <code>--ref</code> (see below).</td></tr>
+<tr><td><code>api</code></td><td>No. It sends requests to the address you gave.</td><td>It is about the server, not a repo.</td></tr>
+<tr><td><code>fuzz</code>, <code>audit</code></td><td><strong>Yes</strong>: the fuzz targets, and the commands in its <code>bughunt.toml</code>.</td><td>No. Only on code you would run the tests of.</td></tr>
+</tbody></table></div>
 <h2>The repo you scan is not trusted</h2>
-<p>You may point bughunt at code you did not write. A repo's <code>bughunt.toml</code> can only leave findings out (and they are counted), name a baseline that is a plain file inside the repo, and set fuzz time. A branch name cannot become an option to git, and outside tools are never run through a shell.</p>
-<h2>The install script</h2>
-<p><code>install.sh</code> downloads a release from GitHub and checks its SHA-256 checksum before installing. If the checksum does not match, nothing is installed.</p>
+<ul>
+<li>It cannot switch findings off: <code>nosemgrep</code> comments and its own ignore file are not honoured, and what its settings file leaves out is counted.</li>
+<li>Its settings file can name a baseline only as a plain file inside the repo.</li>
+<li>A branch name cannot become an option to git, and outside tools are never run through a shell.</li>
+<li>In a report, nothing from the repo becomes markup: values are escaped, and only plain <code>https://</code> references become links.</li>
+<li><code>--ref</code> exports a branch through git, which trusts the repo's own git settings like any git command. Those do not travel with a clone, so this matters only for a repo you received as a copied folder or an archive. Scan such a repo without <code>--ref</code>.</li>
+</ul>
+<h2>What it writes</h2>
+<p>bughunt runs as your own user, never asks for root and collects no telemetry. It writes to <code>~/.cache/bughunt</code>, to the report file you name with <code>--output</code>, and to the baseline file you name.</p>
+<p>Some fuzzers keep their files in the repo, as they do when run by hand: cargo-fuzz in <code>fuzz/corpus</code> and <code>fuzz/artifacts</code>, Go in <code>testdata/fuzz</code>, and a compiled TypeScript target under <code>node_modules/.cache/bughunt</code>.</p>
+<h2>What it downloads</h2>
+<p>On first use: the scanner's rules, at one fixed commit, and Schemathesis, at one fixed version. Both are the versions bughunt was tested with.</p>
+<p><code>install.sh</code> downloads a release from GitHub and compares its SHA-256 with the published one before installing. That catches a damaged or swapped file; it cannot catch a compromised release, since the checksum comes from the same place.</p>
 <h2 id="report">Report a security issue</h2>
 <p>Please report privately: open the repository's <a href="https://github.com/sundarshahi/bughunt/security/advisories/new">Security tab and choose "Report a vulnerability"</a>. Don't open a public issue. You'll get a reply within a week, and a fix or a plan within 30 days.</p>
-<p>These matter most: a way past the host check, a write without <code>--write</code>, the token showing up anywhere, or a scanned repo making bughunt run a command or write outside its own folder.</p>
+<p>These matter most: a way past the host check, a write without <code>--write</code>, the token showing up anywhere, a scanned repo hiding a finding or making bughunt run a command, and a run that could not do its work ending with exit status 0.</p>
 
 </article></div></main>
 <footer class="foot"><div class="wrap"><span>bughunt is free and open source (MIT or Apache-2.0). No paid plan, no accounts, no telemetry.</span><span><a href="https://github.com/sundarshahi/bughunt">Source</a> · <a href="https://github.com/sundarshahi/bughunt/blob/main/CONTRIBUTING.md">Contribute</a> · <a href="safety.html#report">Report a security issue</a></span></div></footer>

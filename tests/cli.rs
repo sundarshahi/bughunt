@@ -28,11 +28,13 @@ const FAKE_UVX: &str = r#"#!/bin/sh
 dir=$(dirname "$0")/..
 printf '%s\n' "$@" > "$dir/argv.txt"
 printf '%s' "$BUGHUNT_TOKEN" > "$dir/env.txt"
+env | grep -i proxy | sort > "$dir/proxy.txt"
 junit=""
 while [ $# -gt 0 ]; do
   if [ "$1" = "--report-junit-path" ]; then junit=$2; fi
   shift
 done
+if [ -f "$dir/junit.xml" ]; then cp "$dir/junit.xml" "$junit"; exit 1; fi
 cat > "$junit" <<'EOF'
 <testsuites><testsuite name="s"><testcase name="GET /api/orders"><failure message="ST101">1. Test Case ID: a1
 
@@ -70,7 +72,9 @@ impl Sandbox {
     }
 
     fn write(&self, path: &str, body: &str) {
-        fs::write(self.root.join(path), body).unwrap();
+        let file = self.root.join(path);
+        fs::create_dir_all(file.parent().unwrap()).unwrap();
+        fs::write(file, body).unwrap();
     }
 
     fn read(&self, path: &str) -> String {
@@ -84,6 +88,10 @@ impl Sandbox {
     }
 
     fn bughunt(&self, args: &[&str]) -> Output {
+        self.bughunt_with(args, &[])
+    }
+
+    fn bughunt_with(&self, args: &[&str], env: &[(&str, &str)]) -> Output {
         Command::new(env!("CARGO_BIN_EXE_bughunt"))
             .args(args)
             .current_dir(&self.root)
@@ -92,6 +100,7 @@ impl Sandbox {
             .env("HOME", &self.root)
             .env("BUGHUNT_RULES", self.root.join("rules"))
             .env("BUGHUNT_OUT", self.root.join("out"))
+            .envs(env.iter().copied())
             .output()
             .unwrap()
     }
@@ -124,7 +133,7 @@ fn scan_lists_what_is_worth_reading_and_exits_1() {
     assert_eq!(code(&o), 1, "{text}{}", err(&o));
     assert!(text.contains("2 raw flags in 2 files; 1 worth reading (1 from high-confidence rules)"), "{text}");
     assert!(
-        text.contains("left out: 0 style or housekeeping, 1 in files that are not shipped, 0 already reviewed"),
+        text.contains("left out: 0 style or housekeeping, 0 from broad rules (--broad), 1 in files that are not shipped, 0 already reviewed"),
         "{text}"
     );
     // The scanner gave no code line, so it was read from the file.
@@ -191,6 +200,9 @@ fn scanning_a_branch_reads_a_clean_export_of_it() {
             .unwrap();
         assert!(ok.status.success(), "{}", String::from_utf8_lossy(&ok.stderr));
     };
+    // Found by review: `git archive` obeys the branch's own export-ignore, so a repo could keep
+    // files from being read. The export does not go through an archive.
+    s.write("repo/.gitattributes", "app/order.rb export-ignore\n");
     git(&["init", "-q"]);
     git(&["add", "."]);
     git(&["commit", "-q", "-m", "first"]);
@@ -244,6 +256,34 @@ fn what_cannot_run_says_why_and_exits_2() {
     let o = s.bughunt(&["scan", "repo"]);
     assert_eq!(code(&o), 2);
     assert!(err(&o).contains("the scan produced nothing"), "{}", err(&o));
+
+    // Found by review: a scan that broke was reported as "0 raw flags", exit 0.
+    let wrote = |json: &str, status: u8| {
+        format!("#!/bin/sh\nwhile [ $# -gt 0 ]; do [ \"$1\" = -o ] && out=$2; shift; done\ncat > \"$out\" <<'EOF'\n{json}\nEOF\nexit {status}\n")
+    };
+    let rule_error = r#"{"results":[],"errors":[{"code":2,"level":"error","type":"Rule parse error","message":"invalid pattern in rule x"}],"paths":{"scanned":[]}}"#;
+    for (json, status, says) in [
+        (rule_error, 2, "the scanner failed: invalid pattern in rule x"),
+        (r#"{"results":[],"errors":[],"paths":{"scanned":["a"]}}"#, 2, "the scanner stopped with an error"),
+        (r#"{"results":[],"errors":[],"paths":{"scanned":[]}}"#, 0, "the scanner read no files"),
+    ] {
+        s.tool("opengrep", &wrote(json, status));
+        let o = s.bughunt(&["scan", "repo"]);
+        assert_eq!(code(&o), 2, "{says}: {}", out(&o));
+        assert!(err(&o).contains(says), "{}", err(&o));
+    }
+    // A file the scanner could only partly read is a warning, and the scan still counts.
+    let partly =
+        r#"{"results":[],"errors":[{"level":"warn","type":"PartialParsing","message":"x"}],"paths":{"scanned":["a"]}}"#;
+    s.tool("opengrep", &wrote(partly, 0));
+    let o = s.bughunt(&["scan", "repo"]);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    assert!(out(&o).contains("1 files or rules the scanner could only partly read"), "{}", out(&o));
+    s.tool("opengrep", "#!/bin/sh\nexit 2\n");
+    s.write("repo/bughunt.toml", "");
+    let o = s.bughunt(&["scan", "repo"]);
+    assert_eq!(code(&o), 2);
+    assert!(err(&o).contains("the scan produced nothing"), "{}", err(&o));
 }
 
 #[test]
@@ -277,7 +317,7 @@ fn the_api_layer_reports_a_crash_and_keeps_the_token_off_the_command_line() {
     let o = s.bughunt(&["api", "--url", "http://localhost:3000", "--spec", "spec.json", "--token-file", "token"]);
     let text = out(&o);
     assert_eq!(code(&o), 1, "{text}{}", err(&o));
-    assert!(text.contains("2 operations tested with 16 requests"), "{text}");
+    assert!(text.contains("2 operations tested with 16 generated cases"), "{text}");
     assert!(text.contains("HIGH server-error"), "{text}");
     assert!(text.contains("GET /api/orders  | [500] Internal Server Error"), "{text}");
     assert!(text.contains("curl -X GET http://localhost:3000/api/orders"), "{text}");
@@ -310,4 +350,174 @@ fn a_repo_with_no_fuzz_targets_is_not_a_failure() {
     let o = s.bughunt(&["fuzz", "repo"]);
     assert_eq!(code(&o), 0, "{}", err(&o));
     assert!(out(&o).contains("no fuzz targets found"), "{}", out(&o));
+}
+
+#[test]
+fn audit_runs_every_layer_into_one_report_and_says_what_did_not_run() {
+    let s = Sandbox::new("audit");
+    // No scanner installed: the fuzz layer still runs, and the report says the scan did not.
+    s.write("repo/fuzz/ok.sh", "echo fine\n");
+    s.write("repo/bughunt.toml", "[[fuzz.target]]\nname = \"ok\"\nrun = [\"sh\", \"fuzz/ok.sh\"]\n");
+    let o = s.bughunt(&["audit", "repo"]);
+    let text = out(&o);
+    assert_eq!(code(&o), 2, "nothing found, but a layer did not run: {text}{}", err(&o));
+    assert!(text.contains("== Read the code ==\ndid not run: opengrep is not installed"), "{text}");
+    assert!(text.contains("== Fuzz: your own commands (bughunt.toml) ==\nclean   ok"), "{text}");
+    assert!(err(&o).contains("part of this did not run"), "{}", err(&o));
+
+    s.tool("opengrep", FAKE_OPENGREP);
+    let o = s.bughunt(&["audit", "repo", "--format", "html", "--output", "report.html"]);
+    assert_eq!(code(&o), 1, "{}", err(&o));
+    let page = s.read("report.html");
+    assert!(page.contains("<p class=\"verdict high\">1 finding: 1 high, 0 medium.</p>"), "{page}");
+    assert!(
+        page.contains("<h3>Read the code</h3>") && page.contains("<h3>Fuzz: your own commands (bughunt.toml)</h3>"),
+        "{page}"
+    );
+    assert!(page.contains("Order.where(&quot;id = #{params[:id]}&quot;)"), "{page}");
+
+    let o = s.bughunt(&["audit", "repo", "--skip", "scan", "--format", "markdown"]);
+    assert_eq!(code(&o), 0, "{}", out(&o));
+    assert!(out(&o).contains("**No findings.**") && !out(&o).contains("Read the code"), "{}", out(&o));
+    assert_eq!(code(&s.bughunt(&["audit", "repo", "--skip", "everything"])), 2);
+}
+
+#[test]
+fn a_fuzz_target_given_as_a_command_is_run_and_judged() {
+    let s = Sandbox::new("custom");
+    s.write("repo/fuzz/ok.sh", "echo \"tried for $1 seconds in $2\"\n");
+    s.write("repo/fuzz/broken.sh", "echo 'assertion failed: decode(encode(x)) == x' >&2\nexit 3\n");
+    s.write(
+        "repo/fuzz/counted.sh",
+        "echo 'Done 5120 runs in 4 second(s)'\necho 'stat::number_of_executed_units: 5120'\n",
+    );
+    s.write("repo/fuzz/never.sh", "echo 'stat::number_of_executed_units: 12'\nexit 1\n");
+    s.write(
+        "repo/bughunt.toml",
+        "[fuzz]\nseconds = 4\n\
+         [[fuzz.target]]\nname = \"ok\"\nrun = [\"sh\", \"fuzz/ok.sh\", \"{seconds}\", \"{corpus}\"]\n\
+         [[fuzz.target]]\nname = \"broken\"\nrun = [\"sh\", \"fuzz/broken.sh\"]\n\
+         [[fuzz.target]]\nname = \"counted\"\nrun = [\"sh\", \"fuzz/counted.sh\"]\nengine = \"libfuzzer\"\n\
+         [[fuzz.target]]\nname = \"never\"\nrun = [\"sh\", \"fuzz/never.sh\"]\nengine = \"libfuzzer\"\n\
+         [[fuzz.target]]\nname = \"unbuilt\"\nbuild = [\"sh\", \"-c\", \"echo 'error: no such file' >&2; exit 1\"]\nrun = [\"sh\", \"fuzz/ok.sh\"]\n",
+    );
+    let o = s.bughunt(&["fuzz", "repo"]);
+    let text = out(&o);
+    assert_eq!(code(&o), 1, "{text}{}", err(&o));
+    assert!(text.contains("clean   ok\n"), "{text}");
+    assert!(text.contains("clean   counted  5,120 inputs"), "{text}");
+    assert!(text.contains("FAILED  broken\n") && text.contains("fuzz-failure"), "{text}");
+    assert!(text.contains("broken  | assertion failed: decode(encode(x)) == x"), "{text}");
+    // A fuzzer that exits with an error did not pass, whatever its log claims.
+    assert!(text.contains("FAILED  never\n"), "{text}");
+    assert!(text.contains("FAILED  unbuilt  (did not build)") && text.contains("error: no such file"), "{text}");
+    assert!(text.contains("fix: Fix the cause, then keep the failing input"), "{text}");
+    assert!(
+        s.read("out/repo/fuzz/custom-ok.log").contains("tried for 4 seconds in "),
+        "the placeholders were filled in"
+    );
+
+    let o = s.bughunt(&["fuzz", "repo", "--only", "rust"]);
+    assert_eq!(code(&o), 0);
+    assert!(out(&o).contains("no fuzz targets found"), "{}", out(&o));
+    assert_eq!(code(&s.bughunt(&["fuzz", "repo", "--only", "cobol"])), 2);
+}
+
+const LOCAL: [&str; 4] = ["api", "--url", "http://localhost:3000", "--spec"];
+
+#[test]
+fn a_read_only_run_cannot_be_turned_into_writes_or_sent_elsewhere() {
+    let s = Sandbox::new("api-guards");
+    s.tool("uvx", FAKE_UVX);
+    // Found by review. A settings file lying in the working folder can load code and move every
+    // request; bughunt's own is always the one given, and it turns off probing with methods the
+    // description does not list (DELETE, POST, PUT and PATCH, sent with the token).
+    s.write("schemathesis.toml", "hooks = \"evil\"\nproxy = \"http://example.com:8080\"\n");
+    let o = s.bughunt_with(
+        &[&LOCAL[..], &["spec.json"]].concat(),
+        &[("HTTP_PROXY", "http://example.com:8080"), ("https_proxy", "http://example.com:8080")],
+    );
+    assert_eq!(code(&o), 1, "{}", err(&o));
+    let argv = s.read("argv.txt");
+    let ours = s.root.join("out/api-localhost/schemathesis.toml");
+    assert!(argv.contains(&format!("--config-file\n{}\n", ours.display())), "{argv}");
+    assert!(argv.starts_with("--quiet\nschemathesis@"), "a pinned version: {argv}");
+    assert!(fs::read_to_string(&ours).unwrap().contains("[phases.coverage]\nunexpected-methods = []"));
+    // A proxy in the environment would carry every request, and the token, to another host.
+    assert_eq!(s.read("proxy.txt"), "NO_PROXY=localhost\nno_proxy=localhost\n");
+
+    let o = s.bughunt(&[&LOCAL[..], &["spec.json", "--write"]].concat());
+    assert_eq!(code(&o), 1);
+    assert!(!fs::read_to_string(&ours).unwrap().contains("unexpected-methods"), "with --write every method is fair");
+
+    // Nothing after `--` may move the run or widen it.
+    for extra in [
+        vec!["--url", "http://example.com"],
+        vec!["--include-method", "DELETE"],
+        vec!["--proxy=http://example.com"],
+        vec!["-H", "X: y"],
+    ] {
+        let _ = fs::remove_file(s.root.join("argv.txt"));
+        let o = s.bughunt(&[&LOCAL[..], &["spec.json", "--"], &extra[..]].concat());
+        assert_eq!(code(&o), 2, "{extra:?}");
+        assert!(err(&o).contains("cannot follow `--`"), "{}", err(&o));
+        assert_eq!(s.read("argv.txt"), "", "nothing was run for {extra:?}");
+    }
+
+    s.write("remote.json", "{\"paths\": {\"/a\": {\"$ref\": \"https://example.com/paths.json#/a\"}}}");
+    let o = s.bughunt(&[&LOCAL[..], &["remote.json"]].concat());
+    assert_eq!(code(&o), 2);
+    assert!(err(&o).contains("will not fetch") && s.read("argv.txt").is_empty(), "{}", err(&o));
+}
+
+#[test]
+fn a_token_the_server_echoes_back_stays_out_of_everything_kept() {
+    let s = Sandbox::new("api-echo");
+    s.tool("uvx", FAKE_UVX);
+    s.write("token", TOKEN);
+    s.write(
+        "junit.xml",
+        &format!(
+            "<testsuites><testsuite name=\"s\"><testcase name=\"GET /api/me\"><failure message=\"ST101\">1. Test Case ID: a1\n\n\
+             - ST101 Server error\n\n[500] Internal Server Error:\n\n    `{{\"exception\":\"#&lt;RuntimeError: no session for Bearer {TOKEN}&gt;\"}}`\n\n\
+             Reproduce with:\n\n    curl -X GET http://localhost:3000/api/me\n</failure></testcase></testsuite></testsuites>"
+        ),
+    );
+    for format in ["text", "json", "sarif", "markdown", "html"] {
+        let o = s.bughunt(&[&LOCAL[..], &["spec.json", "--token-file", "token", "--format", format]].concat());
+        assert_eq!(code(&o), 1, "{format}: {}", err(&o));
+        assert!(!out(&o).contains(TOKEN), "{format}: {}", out(&o));
+        assert!(out(&o).contains("no session for Bearer [Filtered]"), "{format}: {}", out(&o));
+    }
+    assert!(!s.read("out/api-localhost/junit.xml").contains(TOKEN));
+    assert!(!s.read("out/api-localhost/run.log").contains(TOKEN));
+}
+
+#[test]
+fn an_api_run_that_could_not_test_is_never_a_clean_result() {
+    let s = Sandbox::new("api-errors");
+    s.tool("uvx", FAKE_UVX);
+    let case = |name: &str, inner: &str| format!("<testcase name=\"{name}\">{inner}</testcase>");
+    let down = "<error type=\"error\" message=\"Network Error\">Network Error\n\n    Connection refused</error>";
+    let suite = |cases: String| format!("<testsuites><testsuite name=\"s\">{cases}</testsuite></testsuites>");
+
+    // The server is not running: nothing was tested, so this is "could not run", not a finding.
+    s.write("junit.xml", &suite(case("GET /api/a", down) + &case("GET /api/b", down)));
+    let o = s.bughunt(&[&LOCAL[..], &["spec.json"]].concat());
+    assert_eq!(code(&o), 2, "{}", out(&o));
+    assert!(err(&o).contains("nothing could be tested: Network Error"), "{}", err(&o));
+
+    // The description names nothing this run may call.
+    s.write("junit.xml", &suite(String::new()));
+    let o = s.bughunt(&[&LOCAL[..], &["spec.json"]].concat());
+    assert_eq!(code(&o), 2);
+    assert!(err(&o).contains("no operation was tested"), "{}", err(&o));
+
+    // Some operations ran clean and one could not be tested: not clean, and it says which.
+    s.write("junit.xml", &suite(case("GET /api/a", down) + &case("GET /api/b", "") + &case("GET /api/c", "")));
+    let o = s.bughunt(&[&LOCAL[..], &["spec.json"]].concat());
+    let text = out(&o);
+    assert_eq!(code(&o), 2, "{text}");
+    assert!(text.contains("2 operations tested"), "{text}");
+    assert!(text.contains("did not run: 1 of 3 operations could not be tested\n  GET /api/a: Network Error"), "{text}");
 }
