@@ -1,0 +1,32 @@
+name: False alarm or missed bug
+description: The shortlist showed noise, or left out something real.
+labels: [shortlist]
+body:
+  - type: markdown
+    attributes:
+      value: "Use made-up code that shows the same thing. Never paste code from a private codebase."
+  - type: dropdown
+    id: kind
+    attributes:
+      label: Which was it?
+      options:
+        - Shown, but it is noise
+        - Left out, but it is real
+    validations:
+      required: true
+  - type: input
+    id: rule
+    attributes:
+      label: The rule name from the report
+      placeholder: "ruby.rails.security.sql-injection"
+  - type: textarea
+    id: code
+    attributes:
+      label: A small made-up example that shows it
+      render: text
+    validations:
+      required: true
+  - type: textarea
+    id: why
+    attributes:
+      label: Why is it noise, or why is it real?

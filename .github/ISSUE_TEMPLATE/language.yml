@@ -1,0 +1,22 @@
+name: Language or framework support
+description: Ask for (or report on) a fuzz runner or a route format.
+labels: [language]
+body:
+  - type: input
+    id: what
+    attributes:
+      label: Language or framework, and the fuzzer or route listing it uses
+      placeholder: "Node with Jazzer.js"
+    validations:
+      required: true
+  - type: textarea
+    id: how
+    attributes:
+      label: How are targets found and run today, by hand?
+      description: The files a repo has, and the command you run.
+      render: text
+  - type: textarea
+    id: result
+    attributes:
+      label: If you tried it with bughunt, what happened?
+      render: text

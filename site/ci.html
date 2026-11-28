@@ -1,0 +1,84 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Use bughunt in CI</title>
+<meta name="description" content="Run bughunt on every pull request: exit status, JSON and SARIF reports, and a baseline so only new findings fail.">
+<link rel="canonical" href="https://sundarshahi.github.io/bughunt/ci.html">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<meta name="theme-color" content="#1f6f78">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="bughunt">
+<meta property="og:title" content="Use bughunt in CI">
+<meta property="og:description" content="Run bughunt on every pull request: exit status, JSON and SARIF reports, and a baseline so only new findings fail.">
+<meta property="og:url" content="https://sundarshahi.github.io/bughunt/ci.html">
+<meta name="twitter:card" content="summary">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="wrap"><a class="brand" href="./"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="14" cy="14" r="9" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="14" cy="14" r="3" fill="currentColor"/><path d="M21 21l8 8" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/></svg>bughunt</a><nav aria-label="Main"><a href="install.html">Install</a><a href="scan.html">Read the code</a><a href="api.html">Attack an API</a><a href="fuzz.html">Fuzz</a><a href="ci.html" aria-current="page">Use in CI</a><a href="https://github.com/sundarshahi/bughunt">GitHub</a></nav></div></header>
+<main id="main"><div class="wrap doc"><aside><h2>Docs</h2><nav aria-label="Docs"><a href="install.html">Install</a><a href="scan.html">Read the code</a><a href="api.html">Attack an API</a><a href="fuzz.html">Fuzz</a><a href="ci.html" aria-current="page">Use in CI</a><a href="settings.html">Settings</a><a href="safety.html">Safety</a></nav></aside><article>
+
+<h1>Use in CI</h1>
+<p class="lede">bughunt is built to be a CI step: a clear exit status, reports a dashboard can read, and a baseline so only new findings fail the build.</p>
+<h2>Exit status</h2>
+<div class="table-scroll"><table>
+<thead><tr><th class="num">Status</th><th>Meaning</th></tr></thead>
+<tbody>
+<tr><td class="num">0</td><td>Ran, and found nothing new.</td></tr>
+<tr><td class="num">1</td><td>Ran, and has findings.</td></tr>
+<tr><td class="num">2</td><td>Could not run: a tool is missing, a file is wrong, the host was refused.</td></tr>
+</tbody></table></div>
+<p>"Could not run" is never reported as "nothing found".</p>
+<h2>Reports</h2>
+<pre><code>bughunt scan . --format json  --output report.json
+bughunt scan . --format sarif --output report.sarif</code></pre>
+<ul>
+<li><strong>text</strong> (default) for people;</li>
+<li><strong>json</strong> for scripts: every finding with its rule, place, evidence and fingerprint;</li>
+<li><strong>sarif</strong> (2.1.0) for GitHub's code-scanning tab and most security dashboards.</li>
+</ul>
+<h2>Fail only on new findings</h2>
+<p>An existing codebase has flags that were already read and judged fine. Record them once and commit the file:</p>
+<pre><code>bughunt scan . --baseline bughunt-baseline.json --update-baseline</code></pre>
+<p>Then name it in <code>bughunt.toml</code> so every run uses it:</p>
+<pre><code>[scan]
+baseline = &quot;bughunt-baseline.json&quot;</code></pre>
+<p>A change to the baseline file shows up in the pull request, so marking something as reviewed is itself reviewed.</p>
+<h2>GitHub Actions</h2>
+<pre><code>name: bughunt
+on: [pull_request]
+
+permissions:
+  contents: read
+  security-events: write   # to upload the SARIF report
+
+jobs:
+  scan:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - name: Install bughunt and Opengrep
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/sundarshahi/bughunt/main/install.sh | sh
+          curl -fsSL https://raw.githubusercontent.com/opengrep/opengrep/main/install.sh | bash
+          echo &quot;$HOME/.local/bin&quot; &gt;&gt; &quot;$GITHUB_PATH&quot;
+      - run: bughunt scan . --format sarif --output bughunt.sarif
+      - if: always()
+        uses: github/codeql-action/upload-sarif@v4
+        with:
+          sarif_file: bughunt.sarif</code></pre>
+<p>The step fails the job when there are new findings, and the upload still runs so they appear on the pull request.</p>
+<h2>Fuzzing in CI</h2>
+<pre><code>bughunt fuzz . --seconds 60     # on pull requests
+bughunt fuzz . --seconds 600    # on a schedule</code></pre>
+<p>Upload the folder of failing inputs (<code>fuzz/artifacts</code> for Rust) when the step fails, so the input that broke the target is not lost with the runner.</p>
+<h2>The API layer in CI</h2>
+<p>Start the app and a throwaway database in the job, then point bughunt at <code>localhost</code>. Seed the database first, or most lookups will only ever answer "not found". See <a href="api.html#coverage">how to read the coverage lines</a>.</p>
+
+</article></div></main>
+<footer class="foot"><div class="wrap"><span>bughunt is free and open source (MIT or Apache-2.0). No paid plan, no accounts, no telemetry.</span><span><a href="https://github.com/sundarshahi/bughunt">Source</a> · <a href="https://github.com/sundarshahi/bughunt/blob/main/CONTRIBUTING.md">Contribute</a> · <a href="safety.html#report">Report a security issue</a></span></div></footer>
+</body>
+</html>

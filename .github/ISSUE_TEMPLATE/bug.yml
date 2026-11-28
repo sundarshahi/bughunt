@@ -1,0 +1,32 @@
+name: Bug report
+description: bughunt crashed, could not run, or reported something plainly wrong.
+labels: [bug]
+body:
+  - type: markdown
+    attributes:
+      value: "Use made-up data in everything you paste here: no real findings, tokens or addresses from a private codebase."
+  - type: textarea
+    id: what
+    attributes:
+      label: What happened, and what did you expect?
+    validations:
+      required: true
+  - type: input
+    id: command
+    attributes:
+      label: The command you ran
+      placeholder: "bughunt scan . --ref origin/main"
+    validations:
+      required: true
+  - type: textarea
+    id: doctor
+    attributes:
+      label: Output of `bughunt doctor`
+      render: text
+  - type: input
+    id: version
+    attributes:
+      label: bughunt version and OS
+      placeholder: "bughunt 0.2.0, macOS 26 (Apple silicon)"
+    validations:
+      required: true

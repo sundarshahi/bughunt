@@ -1,0 +1,76 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Read the code — bughunt scan</title>
+<meta name="description" content="bughunt scan reads a codebase in 30+ languages and cuts thousands of scanner flags to a shortlist worth reading.">
+<link rel="canonical" href="https://sundarshahi.github.io/bughunt/scan.html">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<meta name="theme-color" content="#1f6f78">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="bughunt">
+<meta property="og:title" content="Read the code — bughunt scan">
+<meta property="og:description" content="bughunt scan reads a codebase in 30+ languages and cuts thousands of scanner flags to a shortlist worth reading.">
+<meta property="og:url" content="https://sundarshahi.github.io/bughunt/scan.html">
+<meta name="twitter:card" content="summary">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="wrap"><a class="brand" href="./"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="14" cy="14" r="9" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="14" cy="14" r="3" fill="currentColor"/><path d="M21 21l8 8" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/></svg>bughunt</a><nav aria-label="Main"><a href="install.html">Install</a><a href="scan.html" aria-current="page">Read the code</a><a href="api.html">Attack an API</a><a href="fuzz.html">Fuzz</a><a href="ci.html">Use in CI</a><a href="https://github.com/sundarshahi/bughunt">GitHub</a></nav></div></header>
+<main id="main"><div class="wrap doc"><aside><h2>Docs</h2><nav aria-label="Docs"><a href="install.html">Install</a><a href="scan.html" aria-current="page">Read the code</a><a href="api.html">Attack an API</a><a href="fuzz.html">Fuzz</a><a href="ci.html">Use in CI</a><a href="settings.html">Settings</a><a href="safety.html">Safety</a></nav></aside><article>
+
+<h1>Read the code</h1>
+<p class="lede"><code>bughunt scan</code> reads every file in 30+ languages and gives you the short list worth a person's time.</p>
+<pre><code>bughunt scan ~/code/shop                      # the files as they are now
+bughunt scan ~/code/shop --ref origin/main    # a clean export of one branch</code></pre>
+<h2>What a report looks like</h2>
+<pre><code>4,210 raw flags in 1,930 files; 12 worth reading (3 from high-confidence rules)
+left out: 3,902 style or housekeeping, 296 in files that are not shipped, 0 already reviewed
+A flag is a candidate, not a bug: read the code behind each line.
+
+  HIGH    3  sql-injection
+  MED     9  open-redirect
+
+HIGH sql-injection        app/models/order.rb:41  | Order.where(&quot;id = #{params[:id]}&quot;)
+MED  open-redirect        app/controllers/sessions_controller.rb:18  | redirect_to params[:next]</code></pre>
+<p>Each line is a rule, a place and the code. <strong>A flag is a candidate, not a bug.</strong> Open the file and read around it before you call it one.</p>
+<h2>What is left out, and why</h2>
+<ul>
+<li><strong>Style and housekeeping rules</strong>: translation strings, version pinning, formatting. Real, but not what a bug hunt is for.</li>
+<li><strong>Files that are not shipped</strong>: build scripts, fixtures, docs, generated and minified output.</li>
+<li><strong>Tests and dependencies</strong>, which the scanner is told not to read.</li>
+</ul>
+<p>Everything left out is counted on the second line of the report. To see all of it:</p>
+<pre><code>bughunt scan . --all</code></pre>
+<p>If the scanner could only partly read some files or rules, the report says how many and where they are listed. Silence is never used to mean "clean".</p>
+<h2 id="baseline">Only new findings: the baseline</h2>
+<p>Once a person has read the shortlist, record it. From then on only new flags are reported.</p>
+<pre><code>bughunt scan . --baseline bughunt-baseline.json --update-baseline   # after reviewing
+bughunt scan . --baseline bughunt-baseline.json                     # from now on</code></pre>
+<p>A finding is recognised by its rule, its file and the flagged code, not by its line number. So:</p>
+<ul>
+<li>code added above it: still the same finding, still reviewed;</li>
+<li>the flagged line itself changes: a new finding, reported again.</li>
+</ul>
+<p>Commit the baseline file so the whole team and CI share it.</p>
+<h2>Scanning a branch</h2>
+<p><code>--ref</code> exports that branch or commit into bughunt's own folder and scans the copy. Your checkout is not touched, and untracked files and installed packages are not scanned.</p>
+<h2>Options</h2>
+<div class="table-scroll"><table>
+<thead><tr><th>Option</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>--ref REF</code></td><td>Scan a clean export of a branch or commit.</td></tr>
+<tr><td><code>--all</code></td><td>Show everything, including what is normally left out.</td></tr>
+<tr><td><code>--baseline FILE</code></td><td>Report only findings not in this file.</td></tr>
+<tr><td><code>--update-baseline</code></td><td>Write every current finding to the baseline and report none.</td></tr>
+<tr><td><code>--jobs N</code></td><td>Scanner processes to run at once (default 3).</td></tr>
+<tr><td><code>--format</code>, <code>--output</code></td><td>Text, JSON or SARIF, to the terminal or a file. See <a href="ci.html">Use in CI</a>.</td></tr>
+</tbody></table></div>
+<p>To leave out rules or folders for one repo, see <a href="settings.html">Settings</a>.</p>
+
+</article></div></main>
+<footer class="foot"><div class="wrap"><span>bughunt is free and open source (MIT or Apache-2.0). No paid plan, no accounts, no telemetry.</span><span><a href="https://github.com/sundarshahi/bughunt">Source</a> · <a href="https://github.com/sundarshahi/bughunt/blob/main/CONTRIBUTING.md">Contribute</a> · <a href="safety.html#report">Report a security issue</a></span></div></footer>
+</body>
+</html>

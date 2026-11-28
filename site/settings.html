@@ -1,0 +1,79 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Settings — bughunt.toml</title>
+<meta name="description" content="Every key in bughunt.toml: ignore patterns, the baseline, API rules and fuzz time for one repo.">
+<link rel="canonical" href="https://sundarshahi.github.io/bughunt/settings.html">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<meta name="theme-color" content="#1f6f78">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="bughunt">
+<meta property="og:title" content="Settings — bughunt.toml">
+<meta property="og:description" content="Every key in bughunt.toml: ignore patterns, the baseline, API rules and fuzz time for one repo.">
+<meta property="og:url" content="https://sundarshahi.github.io/bughunt/settings.html">
+<meta name="twitter:card" content="summary">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="wrap"><a class="brand" href="./"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="14" cy="14" r="9" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="14" cy="14" r="3" fill="currentColor"/><path d="M21 21l8 8" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/></svg>bughunt</a><nav aria-label="Main"><a href="install.html">Install</a><a href="scan.html">Read the code</a><a href="api.html">Attack an API</a><a href="fuzz.html">Fuzz</a><a href="ci.html">Use in CI</a><a href="https://github.com/sundarshahi/bughunt">GitHub</a></nav></div></header>
+<main id="main"><div class="wrap doc"><aside><h2>Docs</h2><nav aria-label="Docs"><a href="install.html">Install</a><a href="scan.html">Read the code</a><a href="api.html">Attack an API</a><a href="fuzz.html">Fuzz</a><a href="ci.html">Use in CI</a><a href="settings.html" aria-current="page">Settings</a><a href="safety.html">Safety</a></nav></aside><article>
+
+<h1>Settings</h1>
+<p class="lede">bughunt needs no settings. A <code>bughunt.toml</code> in the repo's top folder changes its defaults for that repo.</p>
+<pre><code>[scan]
+ignore_rules = [&quot;detected-private-key&quot;]
+ignore_paths = [&quot;^fuzz/seeds/&quot;, &quot;^examples/&quot;]
+baseline = &quot;bughunt-baseline.json&quot;
+
+[api]
+path_prefix = &quot;/api/&quot;
+public = [&quot;status&quot;]
+skip = [&quot;payments&quot;]
+
+[fuzz]
+seconds = 120</code></pre>
+<p>Every key is optional. A misspelt key stops the run with an error naming it, so a typo cannot silently do nothing.</p>
+<h2><code>[scan]</code></h2>
+<div class="table-scroll"><table>
+<thead><tr><th>Key</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>ignore_rules</code></td><td>Patterns for rule names to leave out, on top of the built-in style rules.</td></tr>
+<tr><td><code>ignore_paths</code></td><td>Patterns for paths that are not shipped code.</td></tr>
+<tr><td><code>baseline</code></td><td>The file of reviewed findings, as a plain path inside the repo. See <a href="scan.html#baseline">the baseline</a>.</td></tr>
+</tbody></table></div>
+<h2><code>[api]</code></h2>
+<p>Read from the folder you run <code>bughunt api</code> in. These apply when the description is made from a routes listing.</p>
+<div class="table-scroll"><table>
+<thead><tr><th>Key</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>path_prefix</code></td><td>Only routes under this prefix are described (default <code>/api/</code>).</td></tr>
+<tr><td><code>public</code></td><td>Patterns for controllers that need no login on purpose, so they are not reported.</td></tr>
+<tr><td><code>skip</code></td><td>Patterns for routes never to call.</td></tr>
+</tbody></table></div>
+<h2><code>[fuzz]</code></h2>
+<div class="table-scroll"><table>
+<thead><tr><th>Key</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>seconds</code></td><td>Seconds per target when <code>--seconds</code> is not given (default 60).</td></tr>
+</tbody></table></div>
+<h2>Patterns</h2>
+<p>Patterns are regular expressions matched anywhere in the name or path. <code>^fuzz/seeds/</code> matches paths that start with that folder; <code>private-key</code> matches any rule with those words in its name.</p>
+<h2>A settings file cannot hide findings quietly</h2>
+<p>Whatever a repo's settings leave out is counted in every report (<code>left out: …</code>), and <code>--all</code> shows it. The settings can only leave findings out, name a baseline inside the repo and set fuzz time. They cannot run commands or write anywhere else.</p>
+<h2>Options for every command</h2>
+<div class="table-scroll"><table>
+<thead><tr><th>Option</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>--format text|json|sarif</code></td><td>How the report is written.</td></tr>
+<tr><td><code>--output FILE</code></td><td>Write the report to a file instead of the terminal.</td></tr>
+<tr><td><code>--out-dir DIR</code></td><td>Where logs and raw tool output go (default <code>~/.cache/bughunt/out</code>; also <code>BUGHUNT_OUT</code>).</td></tr>
+<tr><td><code>--config FILE</code></td><td>Use this settings file instead of the repo's.</td></tr>
+</tbody></table></div>
+
+</article></div></main>
+<footer class="foot"><div class="wrap"><span>bughunt is free and open source (MIT or Apache-2.0). No paid plan, no accounts, no telemetry.</span><span><a href="https://github.com/sundarshahi/bughunt">Source</a> · <a href="https://github.com/sundarshahi/bughunt/blob/main/CONTRIBUTING.md">Contribute</a> · <a href="safety.html#report">Report a security issue</a></span></div></footer>
+</body>
+</html>

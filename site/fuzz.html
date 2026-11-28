@@ -1,0 +1,87 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Fuzz — bughunt fuzz</title>
+<meta name="description" content="bughunt fuzz runs the fuzz targets a repo already has, for Rust and Go, and explains how to write targets that find logic bugs, not only crashes.">
+<link rel="canonical" href="https://sundarshahi.github.io/bughunt/fuzz.html">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<meta name="theme-color" content="#1f6f78">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="bughunt">
+<meta property="og:title" content="Fuzz — bughunt fuzz">
+<meta property="og:description" content="bughunt fuzz runs the fuzz targets a repo already has, for Rust and Go, and explains how to write targets that find logic bugs, not only crashes.">
+<meta property="og:url" content="https://sundarshahi.github.io/bughunt/fuzz.html">
+<meta name="twitter:card" content="summary">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="wrap"><a class="brand" href="./"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="14" cy="14" r="9" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="14" cy="14" r="3" fill="currentColor"/><path d="M21 21l8 8" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/></svg>bughunt</a><nav aria-label="Main"><a href="install.html">Install</a><a href="scan.html">Read the code</a><a href="api.html">Attack an API</a><a href="fuzz.html" aria-current="page">Fuzz</a><a href="ci.html">Use in CI</a><a href="https://github.com/sundarshahi/bughunt">GitHub</a></nav></div></header>
+<main id="main"><div class="wrap doc"><aside><h2>Docs</h2><nav aria-label="Docs"><a href="install.html">Install</a><a href="scan.html">Read the code</a><a href="api.html">Attack an API</a><a href="fuzz.html" aria-current="page">Fuzz</a><a href="ci.html">Use in CI</a><a href="settings.html">Settings</a><a href="safety.html">Safety</a></nav></aside><article>
+
+<h1>Fuzz</h1>
+<p class="lede"><code>bughunt fuzz</code> runs the fuzz targets a repo already has and reports any that crash, hang or break a promise.</p>
+<pre><code>bughunt fuzz ~/code/parser                 # 60 seconds per target
+bughunt fuzz ~/code/parser --seconds 600</code></pre>
+<h2>What it runs</h2>
+<div class="table-scroll"><table>
+<thead><tr><th>Language</th><th>It looks for</th><th>Runs with</th></tr></thead>
+<tbody>
+<tr><td>Rust</td><td><code>fuzz/Cargo.toml</code> (the cargo-fuzz layout)</td><td>cargo-fuzz and libFuzzer</td></tr>
+<tr><td>Go</td><td><code>Fuzz*</code> functions in any package</td><td>Go's built-in fuzzer</td></tr>
+<tr><td>Node, Python, Ruby, C</td><td colspan="2">Not wired yet. <a href="https://github.com/sundarshahi/bughunt/blob/main/CONTRIBUTING.md">Help add one</a>.</td></tr>
+</tbody></table></div>
+<p>For Rust it also uses <code>fuzz/seeds/&lt;target&gt;/</code> as starting inputs and the first <code>fuzz/*.dict</code> as a word list, when the repo has them.</p>
+<h2>What a report looks like</h2>
+<pre><code>clean   decode   88,179 inputs
+clean   request  220,766 inputs
+FAILED  mask
+
+HIGH fuzz-failure         mask  | thread &#x27;&lt;unnamed&gt;&#x27; panicked at fuzz_targets/mask.rs:21:9:
+     SUMMARY: libFuzzer: deadly signal
+     artifact_prefix=&#x27;fuzz/artifacts/mask/&#x27;; Test unit written to fuzz/artifacts/mask/crash-ab12</code></pre>
+<p>The file named on the last line is the input that broke the target. Keep it: it becomes your regression test.</p>
+<p>A target that never ran to the end, because it did not build or a toolchain is missing, is reported as <strong>failed</strong>, not clean.</p>
+<h2 id="targets">Targets that find more than crashes</h2>
+<p>Blind random input is shallow: most of it is thrown out by the first check. A target earns its keep when it does three things.</p>
+<h3>1. Check a promise</h3>
+<p>"It did not crash" finds little. State something that must always be true and let the fuzzer hunt for the input that breaks it:</p>
+<ul>
+<li><strong>round trip</strong>: decoding what you encoded gives the original back;</li>
+<li><strong>nothing survives</strong>: a value that was found and masked is gone from the output;</li>
+<li><strong>same answer either way</strong>: a stream gives the same result whole or cut into chunks.</li>
+</ul>
+<pre><code>#![no_main]
+use libfuzzer_sys::fuzz_target;
+
+fuzz_target!(|text: &amp;str| {
+    let packed = shop::encode(text);
+    // A promise, not just &quot;did not crash&quot;:
+    assert_eq!(shop::decode(&amp;packed).as_deref(), Ok(text));
+});</code></pre>
+<pre><code>func FuzzParse(f *testing.F) {
+    f.Add(&quot;2026-11-28&quot;)                       // a real example to start from
+    f.Fuzz(func(t *testing.T, in string) {
+        d, err := Parse(in)
+        if err != nil {
+            return
+        }
+        if again, _ := Parse(d.String()); again != d {
+            t.Fatalf(&quot;%q does not round-trip&quot;, in)
+        }
+    })
+}</code></pre>
+<h3>2. Start from real examples</h3>
+<p>Give it a few real inputs and a word list of the tokens your format uses (keywords, delimiters, magic values). The fuzzer mutates those instead of guessing them from nothing.</p>
+<h3>3. Build structured input</h3>
+<p>For strict formats such as JSON or event streams, random bytes almost never parse. Generate a valid structure and let the fuzzer vary its fields (in Rust, derive <code>Arbitrary</code> for an input type).</p>
+<h2>How long to run</h2>
+<p>A minute per target on every pull request catches regressions. Ten minutes or more on a schedule goes deeper. Set a default for a repo in <a href="settings.html">Settings</a>.</p>
+<div class="note"><p><code>bughunt fuzz</code> builds and runs code from the repo. Run it only on code you would run the tests of.</p></div>
+
+</article></div></main>
+<footer class="foot"><div class="wrap"><span>bughunt is free and open source (MIT or Apache-2.0). No paid plan, no accounts, no telemetry.</span><span><a href="https://github.com/sundarshahi/bughunt">Source</a> · <a href="https://github.com/sundarshahi/bughunt/blob/main/CONTRIBUTING.md">Contribute</a> · <a href="safety.html#report">Report a security issue</a></span></div></footer>
+</body>
+</html>

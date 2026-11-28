@@ -1,0 +1,85 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Attack an API — bughunt api</title>
+<meta name="description" content="bughunt api sends thousands of generated requests to a running API on your machine and reports crashes and endpoints that skip the login check.">
+<link rel="canonical" href="https://sundarshahi.github.io/bughunt/api.html">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<meta name="theme-color" content="#1f6f78">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="bughunt">
+<meta property="og:title" content="Attack an API — bughunt api">
+<meta property="og:description" content="bughunt api sends thousands of generated requests to a running API on your machine and reports crashes and endpoints that skip the login check.">
+<meta property="og:url" content="https://sundarshahi.github.io/bughunt/api.html">
+<meta name="twitter:card" content="summary">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="wrap"><a class="brand" href="./"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="14" cy="14" r="9" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="14" cy="14" r="3" fill="currentColor"/><path d="M21 21l8 8" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/></svg>bughunt</a><nav aria-label="Main"><a href="install.html">Install</a><a href="scan.html">Read the code</a><a href="api.html" aria-current="page">Attack an API</a><a href="fuzz.html">Fuzz</a><a href="ci.html">Use in CI</a><a href="https://github.com/sundarshahi/bughunt">GitHub</a></nav></div></header>
+<main id="main"><div class="wrap doc"><aside><h2>Docs</h2><nav aria-label="Docs"><a href="install.html">Install</a><a href="scan.html">Read the code</a><a href="api.html" aria-current="page">Attack an API</a><a href="fuzz.html">Fuzz</a><a href="ci.html">Use in CI</a><a href="settings.html">Settings</a><a href="safety.html">Safety</a></nav></aside><article>
+
+<h1>Attack an API</h1>
+<p class="lede"><code>bughunt api</code> sends thousands of generated requests to a running API and reports the ones that crash it or get in without a login.</p>
+<div class="note warn"><p><strong>Run it against your own machine or a test environment, never production.</strong> It sends malformed input on purpose. bughunt refuses any address that is not this machine unless you name one with <code>--allow-host</code>.</p></div>
+<h2>Run it</h2>
+<p>Start your app locally, then give bughunt its address and a description of the API.</p>
+<pre><code>bughunt api --url http://localhost:3000 --spec openapi.json --token-file token</code></pre>
+<h3>No OpenAPI file? Use the routes</h3>
+<p>For a Rails app, bughunt builds a minimal description from the routes listing:</p>
+<pre><code>bin/rails routes &gt; routes.txt
+bughunt api --url http://localhost:3000 --rails-routes routes.txt --token-file token</code></pre>
+<p>That description has paths and whether each needs a login, but no request shapes, so it is best for reads. Pass a real <code>--spec</code> when you want writes fuzzed well.</p>
+<h3>The login token</h3>
+<p>Put a test user's token in a file and pass <code>--token-file</code>, or set <code>BUGHUNT_TOKEN</code>. It is sent as <code>Authorization: Bearer …</code>. bughunt hands it over through the environment: it never appears on a command line, in the log or in the report.</p>
+<h2>What it reports</h2>
+<pre><code>HIGH login-not-checked    GET /api/reports  | [200] OK
+     Expected 401 or 403, got `200 OK` for `GET /api/reports`
+     curl -X GET http://localhost:3000/api/reports
+HIGH server-error         GET /api/items/{id}  | [500] Internal Server Error
+     curl -X GET -H &#x27;Authorization: [Filtered]&#x27; http://localhost:3000/api/items/%E5%BC%898</code></pre>
+<ul>
+<li><strong>server-error</strong>: the server answered 5xx to a request it should have handled or refused.</li>
+<li><strong>login-not-checked</strong>: an operation that needs a login answered without one.</li>
+</ul>
+<p>Each finding comes with the <code>curl</code> command that reproduces it.</p>
+<h2 id="coverage">Read the first lines before you celebrate</h2>
+<pre><code>120 operations tested with 1,430 requests
+  41 only ever answered &quot;not found&quot;: no matching records in this database, so barely tested
+  12 only answered &quot;not allowed&quot;: this login cannot reach them
+  at most 67 were really exercised</code></pre>
+<p><strong>"No failures" is not "the API is clean".</strong> A generated id rarely matches a real record, so an endpoint that looks things up may never get past "not found". To reach more:</p>
+<ul>
+<li>fill the test database with records;</li>
+<li>use a login with wider permissions, or run once per kind of user;</li>
+<li>pass a real OpenAPI file with examples.</li>
+</ul>
+<h2>What it leaves out</h2>
+<ul>
+<li>A 501 answer to an HTTP method the operation does not have. The fuzzer tries made-up methods, and refusing them is correct.</li>
+<li>A 429 answer. A rate-limited check proves nothing. The report counts them; slow the run down with <code>-- --rate-limit 400/m</code>.</li>
+</ul>
+<h2>Writes</h2>
+<p>By default only GET is sent. To also send POST, PUT, PATCH and DELETE:</p>
+<pre><code>bughunt api --url http://localhost:3000 --spec openapi.json --write</code></pre>
+<div class="note warn"><p>Use <code>--write</code> only against a database you can throw away. It creates, changes and deletes records.</p></div>
+<h2>Options</h2>
+<div class="table-scroll"><table>
+<thead><tr><th>Option</th><th>What it does</th></tr></thead>
+<tbody>
+<tr><td><code>--url URL</code></td><td>Where the app is running.</td></tr>
+<tr><td><code>--spec FILE</code></td><td>An OpenAPI file that describes the API.</td></tr>
+<tr><td><code>--rails-routes FILE</code></td><td>Output of <code>bin/rails routes</code>, used instead of a spec.</td></tr>
+<tr><td><code>--token-file FILE</code></td><td>A test user's login token.</td></tr>
+<tr><td><code>--examples N</code></td><td>Generated requests per operation (default 8).</td></tr>
+<tr><td><code>--write</code></td><td>Also send requests that change data.</td></tr>
+<tr><td><code>--allow-host HOST</code></td><td>Allow one host that is not this machine.</td></tr>
+<tr><td><code>-- …</code></td><td>Anything after <code>--</code> goes to Schemathesis as it is.</td></tr>
+</tbody></table></div>
+
+</article></div></main>
+<footer class="foot"><div class="wrap"><span>bughunt is free and open source (MIT or Apache-2.0). No paid plan, no accounts, no telemetry.</span><span><a href="https://github.com/sundarshahi/bughunt">Source</a> · <a href="https://github.com/sundarshahi/bughunt/blob/main/CONTRIBUTING.md">Contribute</a> · <a href="safety.html#report">Report a security issue</a></span></div></footer>
+</body>
+</html>

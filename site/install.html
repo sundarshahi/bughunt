@@ -1,0 +1,57 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Install bughunt</title>
+<meta name="description" content="Install bughunt on macOS or Linux with one command, or build it from source.">
+<link rel="canonical" href="https://sundarshahi.github.io/bughunt/install.html">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<meta name="theme-color" content="#1f6f78">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="bughunt">
+<meta property="og:title" content="Install bughunt">
+<meta property="og:description" content="Install bughunt on macOS or Linux with one command, or build it from source.">
+<meta property="og:url" content="https://sundarshahi.github.io/bughunt/install.html">
+<meta name="twitter:card" content="summary">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="wrap"><a class="brand" href="./"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="14" cy="14" r="9" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="14" cy="14" r="3" fill="currentColor"/><path d="M21 21l8 8" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/></svg>bughunt</a><nav aria-label="Main"><a href="install.html" aria-current="page">Install</a><a href="scan.html">Read the code</a><a href="api.html">Attack an API</a><a href="fuzz.html">Fuzz</a><a href="ci.html">Use in CI</a><a href="https://github.com/sundarshahi/bughunt">GitHub</a></nav></div></header>
+<main id="main"><div class="wrap doc"><aside><h2>Docs</h2><nav aria-label="Docs"><a href="install.html" aria-current="page">Install</a><a href="scan.html">Read the code</a><a href="api.html">Attack an API</a><a href="fuzz.html">Fuzz</a><a href="ci.html">Use in CI</a><a href="settings.html">Settings</a><a href="safety.html">Safety</a></nav></aside><article>
+
+<h1>Install bughunt</h1>
+<p class="lede">One command for bughunt itself. Each layer then needs one outside tool, and <code>bughunt doctor</code> tells you which are missing.</p>
+<h2>macOS and Linux</h2>
+<pre><code>curl -fsSL https://raw.githubusercontent.com/sundarshahi/bughunt/main/install.sh | sh</code></pre>
+<p>The script downloads the release for your machine from GitHub, checks its SHA-256 checksum, and puts <code>bughunt</code> in <code>~/.local/bin</code>. Windows isn't supported yet; WSL 2 works as Linux.</p>
+<h3>From source</h3>
+<pre><code>cargo install --git https://github.com/sundarshahi/bughunt</code></pre>
+<p>Needs Rust 1.85 or newer.</p>
+<h2>The tools each layer runs</h2>
+<pre><code>bughunt doctor</code></pre>
+<div class="table-scroll"><table>
+<thead><tr><th>Layer</th><th>Needs</th><th>How to get it</th></tr></thead>
+<tbody>
+<tr><td><a href="scan.html">Read the code</a></td><td>Opengrep, git</td><td><code>curl -fsSL https://raw.githubusercontent.com/opengrep/opengrep/main/install.sh | bash</code></td></tr>
+<tr><td><a href="api.html">Attack an API</a></td><td>uv</td><td><code>brew install uv</code>, or see the uv docs. It runs Schemathesis without installing it.</td></tr>
+<tr><td><a href="fuzz.html">Fuzz</a> (Rust)</td><td>cargo-fuzz, nightly Rust</td><td><code>cargo install cargo-fuzz</code> and <code>rustup toolchain install nightly</code></td></tr>
+<tr><td><a href="fuzz.html">Fuzz</a> (Go)</td><td>Go</td><td>Fuzzing is built into Go.</td></tr>
+</tbody></table></div>
+<p>You only need the tools for the layers you use.</p>
+<h2>First run</h2>
+<pre><code>bughunt scan ~/code/shop
+bughunt api --url http://localhost:3000 --spec openapi.json
+bughunt fuzz ~/code/parser</code></pre>
+<h2>Update</h2>
+<p>Run the install command again. It replaces the program and nothing else.</p>
+<h2>Uninstall</h2>
+<pre><code>rm ~/.local/bin/bughunt
+rm -rf ~/.cache/bughunt</code></pre>
+<p>bughunt keeps nothing anywhere else. A <code>bughunt.toml</code> or baseline file you added to a repo is yours.</p>
+
+</article></div></main>
+<footer class="foot"><div class="wrap"><span>bughunt is free and open source (MIT or Apache-2.0). No paid plan, no accounts, no telemetry.</span><span><a href="https://github.com/sundarshahi/bughunt">Source</a> · <a href="https://github.com/sundarshahi/bughunt/blob/main/CONTRIBUTING.md">Contribute</a> · <a href="safety.html#report">Report a security issue</a></span></div></footer>
+</body>
+</html>

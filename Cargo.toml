@@ -1,0 +1,26 @@
+[package]
+name = "bughunt"
+version = "0.2.0"
+edition = "2021"
+rust-version = "1.85"
+description = "Find bugs in any product three ways: read the code, attack the running API, fuzz the parsers. One binary, text, JSON or SARIF."
+license = "MIT OR Apache-2.0"
+repository = "https://github.com/sundarshahi/bughunt"
+homepage = "https://sundarshahi.github.io/bughunt/"
+readme = "README.md"
+keywords = ["security", "fuzzing", "sast", "sarif", "testing"]
+categories = ["command-line-utilities", "development-tools::testing"]
+exclude = ["/.github", "/docs", "/site"]
+
+[dependencies]
+clap = { version = "4", features = ["derive", "env"] }
+quick-xml = "0.37"
+regex = "1"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+toml = "0.8"
+
+[profile.release]
+lto = true
+codegen-units = 1
+strip = true

@@ -1,0 +1,58 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+permissions:
+  contents: read
+
+env:
+  CARGO_TERM_COLOR: always
+
+jobs:
+  lint:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo fmt --check
+      - run: cargo clippy --all-targets --locked -- -D warnings
+      - name: Minimum supported Rust version (1.85)
+        run: rustup toolchain install 1.85 --profile minimal && cargo +1.85 check --locked
+
+  test:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, ubuntu-24.04-arm, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo test --all-targets --locked
+
+  installer:
+    strategy:
+      fail-fast: false
+      matrix:
+        os: [ubuntu-latest, macos-latest]
+    runs-on: ${{ matrix.os }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo build --release --locked
+      - name: install.sh checks the checksum and installs (throwaway home)
+        shell: bash
+        run: |
+          set -eu
+          case "$(uname -s)" in Darwin) os=apple-darwin ;; *) os=unknown-linux-musl ;; esac
+          case "$(uname -m)" in arm64 | aarch64) arch=aarch64 ;; *) arch=x86_64 ;; esac
+          dist="$RUNNER_TEMP/dist"; home="$RUNNER_TEMP/home"; mkdir -p "$dist" "$home"
+          file="bughunt-$arch-$os.tar.gz"
+          tar -czf "$dist/$file" -C target/release bughunt
+          (cd "$dist" && shasum -a 256 "$file" > "$file.sha256")
+          HOME="$home" BUGHUNT_BASE_URL="file://$dist" sh install.sh
+          "$home/.local/bin/bughunt" --version
+          echo tampered >> "$dist/$file"
+          if HOME="$home" BUGHUNT_BASE_URL="file://$dist" sh install.sh; then
+            echo "a tampered download was installed" >&2; exit 1
+          fi
