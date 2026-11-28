@@ -18,8 +18,8 @@ jobs:
       - uses: actions/checkout@v7
       - run: cargo fmt --check
       - run: cargo clippy --all-targets --locked -- -D warnings
-      - name: Minimum supported Rust version (1.85)
-        run: rustup toolchain install 1.85 --profile minimal && cargo +1.85 check --locked
+      - name: Minimum supported Rust version (1.86)
+        run: rustup toolchain install 1.86 --profile minimal && cargo +1.86 check --locked
 
   test:
     strategy:

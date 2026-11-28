@@ -1,5 +1,10 @@
 # Changelog
 
+## Unreleased
+
+- Needs Rust 1.86 or newer to build from source (was 1.85), for quick-xml 0.42.
+- Dependencies updated: quick-xml 0.42, toml 1.2, clap 4.6.10.
+
 ## 0.3.0 — 2026-11-28
 
 ### Security: upgrade from 0.2.0
