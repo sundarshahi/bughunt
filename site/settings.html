@@ -18,8 +18,8 @@
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
-<header class="top"><div class="wrap"><a class="brand" href="./"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="14" cy="14" r="9" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="14" cy="14" r="3" fill="currentColor"/><path d="M21 21l8 8" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/></svg>bughunt</a><nav aria-label="Main"><a href="install.html">Install</a><a href="scan.html">Read the code</a><a href="api.html">Attack an API</a><a href="fuzz.html">Fuzz</a><a href="ci.html">Use in CI</a><a href="https://github.com/sundarshahi/bughunt">GitHub</a></nav></div></header>
-<main id="main"><div class="wrap doc"><aside><h2>Docs</h2><nav aria-label="Docs"><a href="install.html">Install</a><a href="scan.html">Read the code</a><a href="api.html">Attack an API</a><a href="fuzz.html">Fuzz</a><a href="ci.html">Use in CI</a><a href="settings.html" aria-current="page">Settings</a><a href="safety.html">Safety</a></nav></aside><article>
+<header class="top"><div class="wrap"><a class="brand" href="./"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="14" cy="14" r="9" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="14" cy="14" r="3" fill="currentColor"/><path d="M21 21l8 8" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/></svg>bughunt</a><nav aria-label="Main"><a href="install.html">Install</a><a href="scan.html">Read the code</a><a href="api.html">Attack an API</a><a href="fuzz.html">Fuzz</a><a href="reports.html">Reports</a><a href="ci.html">Use in CI</a><a href="https://github.com/sundarshahi/bughunt">GitHub</a></nav></div></header>
+<main id="main"><div class="wrap doc"><aside><h2>Docs</h2><nav aria-label="Docs"><a href="install.html">Install</a><a href="scan.html">Read the code</a><a href="api.html">Attack an API</a><a href="fuzz.html">Fuzz</a><a href="reports.html">Reports</a><a href="ci.html">Use in CI</a><a href="settings.html" aria-current="page">Settings</a><a href="safety.html">Safety</a><a href="found.html">What it has found</a></nav></aside><article>
 
 <h1>Settings</h1>
 <p class="lede">bughunt needs no settings. A <code>bughunt.toml</code> in the repo's top folder changes its defaults for that repo.</p>
@@ -34,7 +34,14 @@ public = [&quot;status&quot;]
 skip = [&quot;payments&quot;]
 
 [fuzz]
-seconds = 120</code></pre>
+seconds = 120
+ignore_paths = [&quot;^vendor/&quot;]
+c_flags = [&quot;src/codec.c&quot;, &quot;-Iinclude&quot;]
+java_classpath = [&quot;build/classes&quot;]
+
+[[fuzz.target]]
+name = &quot;decode&quot;
+run = [&quot;sh&quot;, &quot;fuzz/run_decode.sh&quot;, &quot;{{seconds}}&quot;, &quot;{{corpus}}&quot;]</code></pre>
 <p>Every key is optional. A misspelt key stops the run with an error naming it, so a typo cannot silently do nothing.</p>
 <h2><code>[scan]</code></h2>
 <div class="table-scroll"><table>
@@ -58,16 +65,21 @@ seconds = 120</code></pre>
 <thead><tr><th>Key</th><th>What it does</th></tr></thead>
 <tbody>
 <tr><td><code>seconds</code></td><td>Seconds per target when <code>--seconds</code> is not given (default 60).</td></tr>
+<tr><td><code>ignore_paths</code></td><td>Patterns for paths never searched for targets: vendored code, examples.</td></tr>
+<tr><td><code>c_flags</code></td><td>Extra compiler arguments for C and C++ targets: the project's sources, include folders, libraries.</td></tr>
+<tr><td><code>java_classpath</code></td><td>The project's compiled classes and jars, for Java targets.</td></tr>
+<tr><td><code>[[fuzz.target]]</code></td><td>A target given as its own command: <code>name</code>, <code>run</code>, and optionally <code>build</code>, <code>engine</code> and <code>env</code>. See <a href="fuzz.html#own">your own fuzzer</a>.</td></tr>
 </tbody></table></div>
 <h2>Patterns</h2>
 <p>Patterns are regular expressions matched anywhere in the name or path. <code>^fuzz/seeds/</code> matches paths that start with that folder; <code>private-key</code> matches any rule with those words in its name.</p>
 <h2>A settings file cannot hide findings quietly</h2>
-<p>Whatever a repo's settings leave out is counted in every report (<code>left out: …</code>), and <code>--all</code> shows it. The settings can only leave findings out, name a baseline inside the repo and set fuzz time. They cannot run commands or write anywhere else.</p>
+<p>Whatever a repo's settings leave out is counted in every report (<code>left out: …</code>), and <code>--all</code> shows it.</p>
+<p>For <code>scan</code>, the settings can only leave findings out and name a baseline inside the repo; nothing in them is run. The commands under <code>[[fuzz.target]]</code> are run by <code>fuzz</code> and <code>audit</code>, which run the repo's code anyway.</p>
 <h2>Options for every command</h2>
 <div class="table-scroll"><table>
 <thead><tr><th>Option</th><th>What it does</th></tr></thead>
 <tbody>
-<tr><td><code>--format text|json|sarif</code></td><td>How the report is written.</td></tr>
+<tr><td><code>--format text|markdown|html|json|sarif</code></td><td>How the report is written. See <a href="reports.html">Reports</a>.</td></tr>
 <tr><td><code>--output FILE</code></td><td>Write the report to a file instead of the terminal.</td></tr>
 <tr><td><code>--out-dir DIR</code></td><td>Where logs and raw tool output go (default <code>~/.cache/bughunt/out</code>; also <code>BUGHUNT_OUT</code>).</td></tr>
 <tr><td><code>--config FILE</code></td><td>Use this settings file instead of the repo's.</td></tr>

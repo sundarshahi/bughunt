@@ -18,8 +18,8 @@
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
-<header class="top"><div class="wrap"><a class="brand" href="./"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="14" cy="14" r="9" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="14" cy="14" r="3" fill="currentColor"/><path d="M21 21l8 8" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/></svg>bughunt</a><nav aria-label="Main"><a href="install.html">Install</a><a href="scan.html" aria-current="page">Read the code</a><a href="api.html">Attack an API</a><a href="fuzz.html">Fuzz</a><a href="ci.html">Use in CI</a><a href="https://github.com/sundarshahi/bughunt">GitHub</a></nav></div></header>
-<main id="main"><div class="wrap doc"><aside><h2>Docs</h2><nav aria-label="Docs"><a href="install.html">Install</a><a href="scan.html" aria-current="page">Read the code</a><a href="api.html">Attack an API</a><a href="fuzz.html">Fuzz</a><a href="ci.html">Use in CI</a><a href="settings.html">Settings</a><a href="safety.html">Safety</a></nav></aside><article>
+<header class="top"><div class="wrap"><a class="brand" href="./"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="14" cy="14" r="9" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="14" cy="14" r="3" fill="currentColor"/><path d="M21 21l8 8" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/></svg>bughunt</a><nav aria-label="Main"><a href="install.html">Install</a><a href="scan.html" aria-current="page">Read the code</a><a href="api.html">Attack an API</a><a href="fuzz.html">Fuzz</a><a href="reports.html">Reports</a><a href="ci.html">Use in CI</a><a href="https://github.com/sundarshahi/bughunt">GitHub</a></nav></div></header>
+<main id="main"><div class="wrap doc"><aside><h2>Docs</h2><nav aria-label="Docs"><a href="install.html">Install</a><a href="scan.html" aria-current="page">Read the code</a><a href="api.html">Attack an API</a><a href="fuzz.html">Fuzz</a><a href="reports.html">Reports</a><a href="ci.html">Use in CI</a><a href="settings.html">Settings</a><a href="safety.html">Safety</a><a href="found.html">What it has found</a></nav></aside><article>
 
 <h1>Read the code</h1>
 <p class="lede"><code>bughunt scan</code> reads every file in 30+ languages and gives you the short list worth a person's time.</p>
@@ -27,7 +27,7 @@
 bughunt scan ~/code/shop --ref origin/main    # a clean export of one branch</code></pre>
 <h2>What a report looks like</h2>
 <pre><code>4,210 raw flags in 1,930 files; 12 worth reading (3 from high-confidence rules)
-left out: 3,902 style or housekeeping, 296 in files that are not shipped, 0 already reviewed
+left out: 2,140 style or housekeeping, 1,762 from broad rules (--broad), 296 in files that are not shipped, 0 already reviewed
 A flag is a candidate, not a bug: read the code behind each line.
 
   HIGH    3  sql-injection
@@ -38,13 +38,18 @@ MED  open-redirect        app/controllers/sessions_controller.rb:18  | redirect_
 <p>Each line is a rule, a place and the code. <strong>A flag is a candidate, not a bug.</strong> Open the file and read around it before you call it one.</p>
 <h2>What is left out, and why</h2>
 <ul>
-<li><strong>Style and housekeeping rules</strong>: translation strings, version pinning, formatting. Real, but not what a bug hunt is for.</li>
+<li><strong>Style and housekeeping rules</strong>: translation strings, formatting, tidiness. Real, but not what a bug hunt is for.</li>
+<li><strong>Broad security rules</strong>, which flag every use of a common construct: any file path built from a variable, any link opened in a new tab. They are security rules, and are counted as such, but on a real codebase they bury the list. <code>--broad</code> shows them.</li>
 <li><strong>Files that are not shipped</strong>: build scripts, fixtures, docs, generated and minified output.</li>
 <li><strong>Tests and dependencies</strong>, which the scanner is told not to read.</li>
 </ul>
-<p>Everything left out is counted on the second line of the report. To see all of it:</p>
+<p>Everything left out is counted on the second line of the report, one number per reason. To see all of it:</p>
 <pre><code>bughunt scan . --all</code></pre>
 <p>If the scanner could only partly read some files or rules, the report says how many and where they are listed. Silence is never used to mean "clean".</p>
+<h2>The repo does not get a say</h2>
+<p>You may be reading code you did not write. A comment such as <code>nosemgrep</code> on a line does not switch a finding off, the repo's own ignore file is not used, and <code>bughunt scan</code> runs nothing from the repo. A repo's <a href="settings.html">settings file</a> can leave findings out, but each one is counted.</p>
+<h2>What to do about a finding</h2>
+<p>Where the rule has them, a finding carries its weakness ids (such as <code>CWE-89</code> and the OWASP category), links that explain it, and the rule's suggested change. They are in every <a href="reports.html">report format</a>.</p>
 <h2 id="baseline">Only new findings: the baseline</h2>
 <p>Once a person has read the shortlist, record it. From then on only new flags are reported.</p>
 <pre><code>bughunt scan . --baseline bughunt-baseline.json --update-baseline   # after reviewing
@@ -62,11 +67,12 @@ bughunt scan . --baseline bughunt-baseline.json                     # from now o
 <thead><tr><th>Option</th><th>What it does</th></tr></thead>
 <tbody>
 <tr><td><code>--ref REF</code></td><td>Scan a clean export of a branch or commit.</td></tr>
+<tr><td><code>--broad</code></td><td>Also show the broad security rules.</td></tr>
 <tr><td><code>--all</code></td><td>Show everything, including what is normally left out.</td></tr>
 <tr><td><code>--baseline FILE</code></td><td>Report only findings not in this file.</td></tr>
 <tr><td><code>--update-baseline</code></td><td>Write every current finding to the baseline and report none.</td></tr>
 <tr><td><code>--jobs N</code></td><td>Scanner processes to run at once (default 3).</td></tr>
-<tr><td><code>--format</code>, <code>--output</code></td><td>Text, JSON or SARIF, to the terminal or a file. See <a href="ci.html">Use in CI</a>.</td></tr>
+<tr><td><code>--format</code>, <code>--output</code></td><td>How the report is written, and where. See <a href="reports.html">Reports</a>.</td></tr>
 </tbody></table></div>
 <p>To leave out rules or folders for one repo, see <a href="settings.html">Settings</a>.</p>
 

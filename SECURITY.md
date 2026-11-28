@@ -2,7 +2,8 @@
 
 ## Supported versions
 
-Security fixes go into the latest release.
+Security fixes go into the latest release. **Do not use 0.2.0 for `bughunt api`**: it sent
+write requests on runs that were meant to be read-only (see [CHANGELOG.md](CHANGELOG.md)).
 
 ## Reporting a vulnerability
 
@@ -16,32 +17,72 @@ These count, and are the ones that matter most:
   `--allow-host` naming it;
 - a way to make it send anything but GET without `--write`;
 - the login token appearing on a command line, in a log or in a report;
-- a repo's `bughunt.toml` or file names causing a command to run, or a file to be written outside
-  the output folder.
+- a scanned repo making `bughunt scan` run a command, write outside the output folder, or leave a
+  finding out without it being counted;
+- a run that could not do its work ending with exit status 0.
 
 Use made-up data in your report.
 
-## What bughunt can do on your machine
+## What bughunt does on your machine
 
-So you can judge the impact of a report:
+So you can judge the impact of a report.
+
+**Always**
 
 - It runs as your own user and never asks for root. It collects no telemetry.
-- `scan` runs Opengrep on the folder you name and reads the result. With `--ref` it exports that
-  branch into the output folder and leaves your checkout alone. On the first scan it clones the
-  rules from `github.com/opengrep/opengrep-rules`.
-- `api` runs Schemathesis (through `uvx`, which downloads it on first use) against the address you
-  give. It refuses any host but `localhost`, `127.0.0.1`, `::1`, `*.localhost` and `*.test` unless
-  you name one with `--allow-host`. It sends only GET unless you pass `--write`. The token is read
-  from a file or `BUGHUNT_TOKEN` and handed over through the environment.
-- `fuzz` builds and runs code from the repo you name: its fuzz targets. Only run it on code you
-  trust as much as you would to run its tests.
 - It writes to `~/.cache/bughunt` (or `--out-dir`, `BUGHUNT_OUT`, `BUGHUNT_RULES`), to the report
-  file you name with `--output`, and to the baseline file you name. Nothing else.
-- A repo's `bughunt.toml` can only add patterns that leave findings out, name a baseline file and set
-  fuzz seconds. What it leaves out is counted in every report.
-- `install.sh` downloads a release from GitHub and checks its SHA-256 checksum before installing it.
+  file you name with `--output`, and to the baseline file you name.
+- `BUGHUNT_TOKEN` is taken out of the environment when bughunt starts, so no other program it runs
+  can read it.
+
+**`scan`**
+
+- Runs Opengrep on the folder you name and reads the result. On the first scan it fetches the rules
+  from `github.com/opengrep/opengrep-rules` at one fixed commit.
+- The repo cannot switch findings off: comments such as `nosemgrep` and the repo's own ignore file
+  are not honoured.
+- A repo's `bughunt.toml` can add patterns that leave findings out, and name a baseline. Everything
+  left out is counted in the report. The baseline must be a plain file inside the repo.
+- `--ref` exports that branch through git into the output folder and leaves your checkout alone.
+  **It trusts the repo's git settings like any git command does**: a filter set in the repo's own
+  `.git/config` runs. That file does not travel with a clone, so this matters only for a repo you
+  received as a copied folder or an archive. Scan such a repo without `--ref`.
+
+**`api`**
+
+- Runs Schemathesis, at one fixed version, through `uvx`, which downloads it on first use.
+- **Only this machine.** The address must be `localhost`, `127.0.0.1`, `::1`, `*.localhost` or
+  `*.test`, written plainly as `http://name:port/…`. Anything else is refused unless `--allow-host`
+  names the host. An address with a login part, escapes or an impossible port is refused outright.
+  `*.test` and `*.localhost` are names reserved for local use; where they point is up to your own
+  machine's or network's name lookup.
+- **Read-only.** Only GET is sent unless you pass `--write`. Schemathesis's habit of also trying
+  the methods a path does not list is turned off, so no DELETE or POST is sent on a read-only run.
+- **Nowhere else.** Proxy settings in the environment are not used for a local address. A
+  `schemathesis.toml` lying in the working folder is not read: bughunt always passes its own. A
+  description that pulls parts of itself from another host (`$ref: https://…`) is refused. Only
+  flags that pace or narrow a run may follow `--`.
+- **The token stays private.** It is read from a file or `BUGHUNT_TOKEN` and handed to Schemathesis
+  through the environment, never as an argument. If the server echoes it back in an error, it is
+  replaced with `[Filtered]` in the report, the log and the saved results.
+
+**`fuzz` and `audit`**
+
+- **They build and run code from the repo you name**: its fuzz targets, and any command its
+  `bughunt.toml` gives under `[[fuzz.target]]`. Use them only on code you would run the tests of.
+  To look at code you do not trust, use `scan`.
+- Some fuzzers keep their files in the repo, as they do when you run them by hand: cargo-fuzz in
+  `fuzz/corpus` and `fuzz/artifacts`, Go in `testdata/fuzz`, and a compiled TypeScript target under
+  `node_modules/.cache/bughunt`. Everything else goes to the output folder.
+
+**`install.sh`**
+
+- Downloads a release from GitHub and compares its SHA-256 with the published one before
+  installing. The checksum comes from the same place as the download, so it catches a damaged or
+  swapped file, not a compromised release.
 
 ## The tools bughunt runs
 
-Opengrep, Schemathesis, cargo-fuzz and Go are separate projects. A vulnerability in one of them
-belongs with that project; tell us too if bughunt's way of calling it makes things worse.
+Opengrep, Schemathesis and the fuzzers are separate projects under their own licences; bughunt runs
+them and includes none of them. A vulnerability in one of them belongs with that project; tell us
+too if bughunt's way of calling it makes things worse.

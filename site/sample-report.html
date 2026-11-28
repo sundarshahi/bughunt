@@ -1,0 +1,142 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>bughunt report: shop</title>
+<style>:root{--s2:.5rem;--s3:.75rem;--s4:1rem;--s5:1.5rem;--s6:2rem;--s7:3rem;--t-xs:.875rem;--t-sm:1rem;--t-lg:1.25rem;--t-xl:1.5rem;--t-2xl:1.875rem;--radius:8px;--radius-sm:4px;--bg:oklch(99% .003 250);--bg-soft:oklch(97% .006 250);--bg-code:oklch(94% .009 250);--line:oklch(89% .012 250);--text:oklch(16% .02 250);--text-2:oklch(44% .02 250);--accent:oklch(45% .09 195);--high-bg:oklch(94% .04 25);--high-fg:oklch(40% .13 25);--med-bg:oklch(96% .04 85);--med-fg:oklch(40% .08 70);--ok-bg:oklch(96% .025 195);--ok-fg:oklch(36% .07 195);color-scheme:light dark}@media (prefers-color-scheme:dark){:root{--bg:oklch(16% .02 250);--bg-soft:oklch(19% .02 250);--bg-code:oklch(23% .02 250);--line:oklch(30% .02 250);--text:oklch(97% .006 250);--text-2:oklch(70% .015 250);--accent:oklch(78% .09 195);--high-bg:oklch(28% .06 25);--high-fg:oklch(86% .08 25);--med-bg:oklch(28% .04 80);--med-fg:oklch(85% .08 85);--ok-bg:oklch(26% .04 195);--ok-fg:oklch(85% .08 195)}}*{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);font:400 var(--t-sm)/1.6 ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}main{max-width:56rem;margin:0 auto;padding:var(--s7) var(--s5)}h1,h2,h3{line-height:1.2;margin:0;font-weight:700}h1{font-size:var(--t-2xl)}h2{font-size:var(--t-xl);margin-top:var(--s7)}h3{font-size:var(--t-lg);margin-top:var(--s6)}p,pre,ul{margin:var(--s3) 0 0}.meta,.small{color:var(--text-2);font-size:var(--t-xs)}code,pre{font-family:ui-monospace,'SF Mono',Menlo,Consolas,monospace}code{font-size:.9em;background:var(--bg-code);padding:.1em .35em;border-radius:var(--radius-sm)}pre{font-size:var(--t-xs);background:var(--bg-code);padding:var(--s4);border-radius:var(--radius);overflow-x:auto}a{color:var(--accent)}.verdict{font-weight:600;padding:var(--s4) var(--s5);border-radius:var(--radius);margin-top:var(--s5)}.verdict.ok{background:var(--ok-bg);color:var(--ok-fg)}.verdict.med{background:var(--med-bg);color:var(--med-fg)}.verdict.high{background:var(--high-bg);color:var(--high-fg)}.finding{background:var(--bg-soft);border-radius:var(--radius);padding:var(--s5);margin-top:var(--s5)}.finding h3{margin-top:0;font-size:var(--t-sm);display:flex;gap:var(--s3);align-items:baseline;flex-wrap:wrap}.finding pre{background:var(--bg)}.sev{font-size:var(--t-xs);font-weight:700;padding:.1em .5em;border-radius:var(--radius-sm)}.sev.high{background:var(--high-bg);color:var(--high-fg)}.sev.med{background:var(--med-bg);color:var(--med-fg)}</style>
+</head>
+<body>
+<main>
+<h1>bughunt report</h1>
+<p class="meta"><code>shop</code> · 2026-11-28 · bughunt 0.3.0 · audit</p>
+<p class="verdict high">15 findings: 11 high, 4 medium.</p>
+<h2>What ran</h2>
+<h3>Read the code</h3>
+<pre>12 raw flags in 3 files; 12 worth reading (8 from high-confidence rules)
+left out: 0 style or housekeeping, 0 from broad rules (--broad), 0 in files that are not shipped, 0 already reviewed
+A flag is a candidate, not a bug: read the code behind each line.</pre>
+<h3>Fuzz: Go (built in)</h3>
+<pre>clean   example.com/shop FuzzRoundTrip  1,755,303 inputs
+FAILED  example.com/shop FuzzFirstField</pre>
+<h3>Attack the API</h3>
+<pre>4 operations tested with 22 generated cases</pre>
+<h2>Findings</h2>
+<article class="finding">
+<h3><span class="sev high">HIGH</span> <span>tainted-sql-string</span> <code>app/orders.py:13</code></h3>
+<p>Detected user input used to manually construct a SQL string. This is usually bad practice because manual construction could accidentally result in a SQL injection. An attacker could use a SQL injection to steal or modify contents of the database. Instead, use a parameterized query which is available by default in most database engines. Alternatively, consider using the Django object-relational mappers (ORM) instead of raw SQL queries.</p>
+<pre>return db.execute(&quot;SELECT * FROM orders WHERE customer = &#39;%s&#39;&quot; % customer).fetchall()</pre>
+<p class="small">References: CWE-915, OWASP A08:2021 - Software and Data Integrity Failures, <a href="https://docs.djangoproject.com/en/3.0/topics/security/#sql-injection-protection" rel="noopener noreferrer">https://docs.djangoproject.com/en/3.0/topics/security/#sql-injection-protection</a></p>
+<p class="small">Rule <code>python.django.security.injection.tainted-sql-string</code> · fingerprint <code>741a4360c77264b2</code></p>
+</article>
+<article class="finding">
+<h3><span class="sev high">HIGH</span> <span>eval-injection</span> <code>app/orders.py:24</code></h3>
+<p>Detected user data flowing into eval. This is code injection and should be avoided.</p>
+<pre>return str(eval(request.args.get(&quot;sum&quot;)))</pre>
+<p class="small">References: CWE-95, OWASP A03:2021 - Injection, <a href="https://nedbatchelder.com/blog/201206/eval_really_is_dangerous.html" rel="noopener noreferrer">https://nedbatchelder.com/blog/201206/eval_really_is_dangerous.html</a></p>
+<p class="small">Rule <code>python.flask.security.injection.eval-injection</code> · fingerprint <code>a6e62406d6a7df83</code></p>
+</article>
+<article class="finding">
+<h3><span class="sev high">HIGH</span> <span>subprocess-injection</span> <code>app/orders.py:19</code></h3>
+<p>Detected user input entering a `subprocess` call unsafely. This could result in a command injection vulnerability. An attacker could use this vulnerability to execute arbitrary commands on the host, which allows them to download malware, scan sensitive data, or run any command they wish on the server. Do not let users choose the command to run. In general, prefer to use Python API versions of system commands. If you must use subprocess, use a dictionary to allowlist a set of commands.</p>
+<pre>return subprocess.check_output(&quot;tar czf ~/.cache/bughunt/out orders&quot; % name, shell=True)</pre>
+<p class="small">References: CWE-78, OWASP A01:2017 - Injection, OWASP A03:2021 - Injection, <a href="https://semgrep.dev/docs/cheat-sheets/python-command-injection/" rel="noopener noreferrer">https://semgrep.dev/docs/cheat-sheets/python-command-injection/</a></p>
+<p class="small">Rule <code>python.flask.security.injection.subprocess-injection</code> · fingerprint <code>aba8cf428c114f5a</code></p>
+</article>
+<article class="finding">
+<h3><span class="sev high">HIGH</span> <span>tainted-sql-string</span> <code>app/orders.py:13</code></h3>
+<p>Detected user input used to manually construct a SQL string. This is usually bad practice because manual construction could accidentally result in a SQL injection. An attacker could use a SQL injection to steal or modify contents of the database. Instead, use a parameterized query which is available by default in most database engines. Alternatively, consider using an object-relational mapper (ORM) such as SQLAlchemy which will protect your queries.</p>
+<pre>return db.execute(&quot;SELECT * FROM orders WHERE customer = &#39;%s&#39;&quot; % customer).fetchall()</pre>
+<p class="small">References: CWE-704, OWASP A01:2017 - Injection, OWASP A03:2021 - Injection, <a href="https://docs.sqlalchemy.org/en/14/core/tutorial.html#using-textual-sql" rel="noopener noreferrer">https://docs.sqlalchemy.org/en/14/core/tutorial.html#using-textual-sql</a>, <a href="https://www.tutorialspoint.com/sqlalchemy/sqlalchemy_quick_guide.htm" rel="noopener noreferrer">https://www.tutorialspoint.com/sqlalchemy/sqlalchemy_quick_guide.htm</a></p>
+<p class="small">Rule <code>python.flask.security.injection.tainted-sql-string</code> · fingerprint <code>c2ae49d7e9921186</code></p>
+</article>
+<article class="finding">
+<h3><span class="sev high">HIGH</span> <span>dangerous-subprocess-use-audit</span> <code>app/orders.py:19</code></h3>
+<p>Detected subprocess function &#39;check_output&#39; without a static string. If this data can be controlled by a malicious actor, it may be an instance of command injection. Audit the use of this call to ensure it is not controllable by an external resource. You may consider using &#39;shlex.escape()&#39;.</p>
+<pre>return subprocess.check_output(&quot;tar czf ~/.cache/bughunt/out orders&quot; % name, shell=True)</pre>
+<p class="small">References: CWE-78, OWASP A01:2017 - Injection, OWASP A03:2021 - Injection, <a href="https://stackoverflow.com/questions/3172470/actual-meaning-of-shell-true-in-subprocess" rel="noopener noreferrer">https://stackoverflow.com/questions/3172470/actual-meaning-of-shell-true-in-subprocess</a>, <a href="https://docs.python.org/3/library/subprocess.html" rel="noopener noreferrer">https://docs.python.org/3/library/subprocess.html</a></p>
+<p class="small">Rule <code>python.lang.security.audit.dangerous-subprocess-use-audit</code> · fingerprint <code>1e4b7819976129b5</code></p>
+</article>
+<article class="finding">
+<h3><span class="sev high">HIGH</span> <span>subprocess-shell-true</span> <code>app/orders.py:19</code></h3>
+<p>Found &#39;subprocess&#39; function &#39;check_output&#39; with &#39;shell=True&#39;. This is dangerous because this call will spawn the command using a shell process. Doing so propagates current shell settings and variables, which makes it much easier for a malicious actor to execute commands. Use &#39;shell=False&#39; instead.</p>
+<pre>return subprocess.check_output(&quot;tar czf ~/.cache/bughunt/out orders&quot; % name, shell=True)</pre>
+<p><strong>Fix:</strong> The rule suggests replacing the flagged code with: False</p>
+<p class="small">References: CWE-78, OWASP A01:2017 - Injection, OWASP A03:2021 - Injection, <a href="https://stackoverflow.com/questions/3172470/actual-meaning-of-shell-true-in-subprocess" rel="noopener noreferrer">https://stackoverflow.com/questions/3172470/actual-meaning-of-shell-true-in-subprocess</a>, <a href="https://docs.python.org/3/library/subprocess.html" rel="noopener noreferrer">https://docs.python.org/3/library/subprocess.html</a></p>
+<p class="small">Rule <code>python.lang.security.audit.subprocess-shell-true</code> · fingerprint <code>6a0b74fa8835e077</code></p>
+</article>
+<article class="finding">
+<h3><span class="sev high">HIGH</span> <span>dangerous-subprocess-use</span> <code>app/orders.py:19</code></h3>
+<p>Detected subprocess function &#39;check_output&#39; with user controlled data. A malicious actor could leverage this to perform command injection. You may consider using &#39;shlex.escape()&#39;.</p>
+<pre>return subprocess.check_output(&quot;tar czf ~/.cache/bughunt/out orders&quot; % name, shell=True)</pre>
+<p class="small">References: CWE-78, OWASP A01:2017 - Injection, OWASP A03:2021 - Injection, <a href="https://stackoverflow.com/questions/3172470/actual-meaning-of-shell-true-in-subprocess" rel="noopener noreferrer">https://stackoverflow.com/questions/3172470/actual-meaning-of-shell-true-in-subprocess</a>, <a href="https://docs.python.org/3/library/subprocess.html" rel="noopener noreferrer">https://docs.python.org/3/library/subprocess.html</a></p>
+<p class="small">Rule <code>python.lang.security.dangerous-subprocess-use</code> · fingerprint <code>dc80e9411b63c0b6</code></p>
+</article>
+<article class="finding">
+<h3><span class="sev high">HIGH</span> <span>sqlalchemy-execute-raw-query</span> <code>app/orders.py:13</code></h3>
+<p>Avoiding SQL string concatenation: untrusted input concatenated with raw SQL query can result in SQL Injection. In order to execute raw query safely, prepared statement should be used. SQLAlchemy provides TextualSQL to easily used prepared statement with named parameters. For complex SQL composition, use SQL Expression Language or Schema Definition Language. In most cases, SQLAlchemy ORM will be a better option.</p>
+<pre>return db.execute(&quot;SELECT * FROM orders WHERE customer = &#39;%s&#39;&quot; % customer).fetchall()</pre>
+<p class="small">References: CWE-89, OWASP A01:2017 - Injection, OWASP A03:2021 - Injection, <a href="https://docs.sqlalchemy.org/en/14/core/tutorial.html#using-textual-sql" rel="noopener noreferrer">https://docs.sqlalchemy.org/en/14/core/tutorial.html#using-textual-sql</a>, <a href="https://www.tutorialspoint.com/sqlalchemy/sqlalchemy_quick_guide.htm" rel="noopener noreferrer">https://www.tutorialspoint.com/sqlalchemy/sqlalchemy_quick_guide.htm</a></p>
+<p class="small">Rule <code>python.sqlalchemy.security.sqlalchemy-execute-raw-query</code> · fingerprint <code>ef6de4fcd2ff8f57</code></p>
+</article>
+<article class="finding">
+<h3><span class="sev med">MED</span> <span>user-eval</span> <code>app/orders.py:24</code></h3>
+<p>Found user data in a call to &#39;eval&#39;. This is extremely dangerous because it can enable an attacker to execute arbitrary remote code on the system. Instead, refactor your code to not use &#39;eval&#39; and instead use a safe library for the specific functionality you need.</p>
+<pre>return str(eval(request.args.get(&quot;sum&quot;)))</pre>
+<p class="small">References: CWE-95, OWASP A03:2021 - Injection, <a href="https://nedbatchelder.com/blog/201206/eval_really_is_dangerous.html" rel="noopener noreferrer">https://nedbatchelder.com/blog/201206/eval_really_is_dangerous.html</a>, <a href="https://owasp.org/www-community/attacks/Code_Injection" rel="noopener noreferrer">https://owasp.org/www-community/attacks/Code_Injection</a></p>
+<p class="small">Rule <code>python.django.security.injection.code.user-eval</code> · fingerprint <code>6d1f994087d884e3</code></p>
+</article>
+<article class="finding">
+<h3><span class="sev med">MED</span> <span>sql-injection-db-cursor-execute</span> <code>app/orders.py:12</code></h3>
+<p>User-controlled data from a request is passed to &#39;execute()&#39;. This could lead to a SQL injection and therefore protected information could be leaked. Instead, use django&#39;s QuerySets, which are built with query parameterization and therefore not vulnerable to sql injection. For example, you could use `Entry.objects.filter(date=2006)`.</p>
+<pre>customer = request.args.get(&quot;customer&quot;) return db.execute(&quot;SELECT * FROM orders WHERE customer = &#39;%s&#39;&quot; % customer).fetchall()</pre>
+<p class="small">References: CWE-89, OWASP A01:2017 - Injection, OWASP A03:2021 - Injection, <a href="https://docs.djangoproject.com/en/3.0/topics/security/#sql-injection-protection" rel="noopener noreferrer">https://docs.djangoproject.com/en/3.0/topics/security/#sql-injection-protection</a></p>
+<p class="small">Rule <code>python.django.security.injection.sql.sql-injection-db-cursor-execute</code> · fingerprint <code>f07a583fb89e68f7</code></p>
+</article>
+<article class="finding">
+<h3><span class="sev med">MED</span> <span>eval-detected</span> <code>app/orders.py:24</code></h3>
+<p>Detected the use of eval(). eval() can be dangerous if used to evaluate dynamic content. If this content can be input from outside the program, this may be a code injection vulnerability. Ensure evaluated content is not definable by external sources.</p>
+<pre>return str(eval(request.args.get(&quot;sum&quot;)))</pre>
+<p class="small">References: CWE-95, OWASP A03:2021 - Injection, <a href="https://owasp.org/Top10/A03_2021-Injection" rel="noopener noreferrer">https://owasp.org/Top10/A03_2021-Injection</a></p>
+<p class="small">Rule <code>python.lang.security.audit.eval-detected</code> · fingerprint <code>de226a4234c3d858</code></p>
+</article>
+<article class="finding">
+<h3><span class="sev med">MED</span> <span>formatted-sql-query</span> <code>app/orders.py:13</code></h3>
+<p>Detected possible formatted SQL query. Use parameterized queries instead.</p>
+<pre>return db.execute(&quot;SELECT * FROM orders WHERE customer = &#39;%s&#39;&quot; % customer).fetchall()</pre>
+<p class="small">References: CWE-89, OWASP A01:2017 - Injection, OWASP A03:2021 - Injection, <a href="https://stackoverflow.com/questions/775296/mysql-parameterized-queries" rel="noopener noreferrer">https://stackoverflow.com/questions/775296/mysql-parameterized-queries</a></p>
+<p class="small">Rule <code>python.lang.security.audit.formatted-sql-query</code> · fingerprint <code>ededaeb909b1d100</code></p>
+</article>
+<article class="finding">
+<h3><span class="sev high">HIGH</span> <span>fuzz-failure</span> <code>example.com/shop FuzzFirstField</code></h3>
+<p>the target failed after 68,785 inputs</p>
+<pre>--- FAIL: FuzzFirstField (0.34s)
+testing.go:1927: panic: runtime error: slice bounds out of range [:50] with capacity 8
+Failing input written to testdata/fuzz/FuzzFirstField/1ada4c741e37ce05</pre>
+<p><strong>Fix:</strong> Replay it with: go test example.com/shop -run &#39;^FuzzFirstField$&#39;. Fix the cause, then keep the failing input with the target&#39;s seeds so every run tests it again.</p>
+<p class="small">Rule <code>fuzz-failure</code> · fingerprint <code>562836439c3d6e32</code></p>
+</article>
+<article class="finding">
+<h3><span class="sev high">HIGH</span> <span>server-error</span> <code>GET /api/items/{id}</code></h3>
+<p>ST101 Server error</p>
+<pre>[500] Internal Server Error
+ValueError: invalid literal
+curl -X GET -H &#39;Authorization: [Filtered]&#39; http://127.0.0.1:8765/api/items/%E5%BC%898</pre>
+<p><strong>Fix:</strong> Run the curl line and read the server log for the exception. Check the input where it arrives and answer 4xx for what the operation cannot handle. Keep the request as a test.</p>
+<p class="small">References: CWE-755, CWE-20</p>
+<p class="small">Rule <code>server-error</code> · fingerprint <code>b87323cc4343c72a</code></p>
+</article>
+<article class="finding">
+<h3><span class="sev high">HIGH</span> <span>login-not-checked</span> <code>GET /api/reports</code></h3>
+<p>ST401 API accepts requests without authentication</p>
+<pre>[200] OK
+Expected 401 or 403, got `200 OK` for `GET /api/reports`
+curl -X GET http://127.0.0.1:8765/api/reports</pre>
+<p><strong>Fix:</strong> Add the login check to this operation, with a test that a request without a login gets 401. If it is meant to be open, say so in the API description so it stops being reported.</p>
+<p class="small">References: CWE-306, OWASP API2:2023 Broken Authentication</p>
+<p class="small">Rule <code>login-not-checked</code> · fingerprint <code>02db7c2b5a722acb</code></p>
+</article>
+<p class="small">Logs: <code>~/.cache/bughunt/out/shop</code></p>
+</main>
+</body>
+</html>

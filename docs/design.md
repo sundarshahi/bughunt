@@ -1,7 +1,8 @@
 # How bughunt is built, and why
 
 Read this before changing behaviour. Each default below was chosen for a reason, and most were
-found by running the tool on real codebases.
+found by running the tool on real codebases, by an independent review, or by running bughunt on
+itself.
 
 ## The problem
 
@@ -21,37 +22,54 @@ honest in each report about what that layer did not reach.
 
 | Layer | Engine | Why this one |
 |---|---|---|
-| `scan` | [Opengrep](https://github.com/opengrep/opengrep) | Open source, 30+ languages, follows data through a file (`--taint-intrafile`). |
+| `scan` | [Opengrep](https://github.com/opengrep/opengrep) | Open source, 30+ languages, follows data through a file. |
 | `api` | [Schemathesis](https://github.com/schemathesis/schemathesis) | Generates requests from an API description, checks properties, prints a command that reproduces each failure. |
-| `fuzz` | libFuzzer through cargo-fuzz; Go's built-in fuzzer | Coverage-guided: keeps inputs that reach new code. |
+| `fuzz` | libFuzzer, through each language's own fuzzer; Go's built-in fuzzer | Coverage-guided: keeps inputs that reach new code. |
 
 bughunt's own work is everything around them: choosing safe defaults, cutting the result to what a
 person should read, remembering what was already reviewed, and saying it in a form people and CI
-both understand.
+both understand. The engine versions it was tested with are pinned (Schemathesis, the rules), so a
+report means the same thing on every machine.
+
+## "Could not run" is never "nothing found"
+
+The most dangerous thing a bug finder can do is stay quiet for the wrong reason. So:
+
+- Exit status is `0` nothing found, `1` findings, `2` could not run **in whole or in part**.
+- A scanner that fails, an API server that is down, a fuzz target that does not build, a fuzzer
+  that is not installed: each is written into the report as "did not run" with the reason.
+- An API operation that only ever answered "not found" is counted as barely tested.
+- A fuzz target with no final count of inputs did not pass, whatever else its log says.
+
+Each of these exists because an earlier version got it wrong and reported a clean result.
 
 ## The shortlist is the product
 
 A list nobody reads finds nothing. `scan` leaves out, by default:
 
-- **style and housekeeping rules** (translation strings, pinning, formatting): real, but not what a
-  bug hunt is for;
+- **style and housekeeping rules** (translation strings, formatting, tidiness);
+- **broad security rules**, which flag every use of a common construct (any file path built from
+  a variable, any link opened in a new tab). They are security rules, and are called that, but on
+  a real codebase they bury the list. `--broad` shows them;
 - **files that are not shipped** (build scripts, fixtures, docs, generated output);
 - **tests and dependencies**, which the scanner is told not to read at all.
 
-Three rules keep this honest:
+Rules that keep this honest:
 
-1. **When unsure, show it.** A false alarm costs a minute; a hidden finding can cost a breach. A
-   rule is left out only for being about style, never for being often wrong about security.
-2. **Everything left out is counted** in the report, and `--all` shows it.
-3. **A rule is judged by its own name**, never by where the rules happen to be stored on disk.
+1. **When unsure, show it.** A false alarm costs a minute; a hidden finding can cost a breach.
+2. **Everything left out is counted**, on its own line per reason, and `--all` shows it.
+3. **A rule is judged by its own name**, never by where the rules are stored or where bughunt is
+   run from. The scanner is run from inside the rules folder for exactly this.
+4. **The scanned repo does not get a say.** Its `nosemgrep` comments and its own ignore file are
+   not honoured, and a branch is exported in a way its `export-ignore` cannot thin out.
 
 What remains is still a list of candidates. The report says so: read the code behind each line
 before calling it a bug.
 
 ## A finding has an identity: the baseline
 
-A finding's fingerprint is made from its rule, its file and the text of the flagged line with
-spacing collapsed. It does not include the line number.
+A finding's fingerprint is a hash (SHA-256) of its rule, its file and the text of the flagged line
+with spacing collapsed. It does not include the line number.
 
 - Code added above it: same finding, still reviewed.
 - The flagged line itself changes: a new finding, reported again.
@@ -64,28 +82,42 @@ Known limit: two identical lines in one file share a fingerprint, so reviewing o
 
 ## Attacking an API without hurting anything
 
-`api` sends thousands of malformed requests. The defaults assume a mistake will be made:
+`api` sends thousands of malformed requests. The defaults assume a mistake will be made.
 
-- **Only this machine.** The address must be `localhost`, `127.0.0.1`, `::1`, `*.localhost` or
-  `*.test`. One other host can be named with `--allow-host`. The host is read the way an HTTP client
-  reads it (`http://localhost:80@example.com/` goes to `example.com`), and an address that clients
-  read differently from each other (a backslash, a space) is refused, not guessed at.
-- **Read-only.** Only GET is sent unless `--write` is given. When the description is made from a
-  routes listing, routes that change things on a read (sign out, unsubscribe, tracking links,
-  exports, webhooks) are left out of it.
-- **The token stays private.** It is read from a file or `BUGHUNT_TOKEN` and handed to Schemathesis
-  through the environment and a settings file that names the variable. It is never an argument,
-  where any process on the machine could read it, and Schemathesis masks it in its own output.
+**Only this machine.** The address must be `localhost`, `127.0.0.1`, `::1`, `*.localhost` or
+`*.test`. One other host can be named with `--allow-host`. An address is accepted only in one plain
+shape, `http(s)://name[:port]/…`. Everything else is refused, not interpreted: a login part
+(`http://localhost:80@example.com/` goes to example.com), escapes, text after a bracket, an
+impossible port. Different clients read those differently, so there is no safe guess.
+
+**Read-only, really.** Only GET is sent unless `--write` is given. Two things make that true:
+
+- Schemathesis also tries every method a path does *not* list, to see how the server refuses it.
+  Against a description that lists only the reads, that means DELETE, POST, PUT and PATCH to real
+  routes, with the token. bughunt turns that probing off for read-only runs.
+- When the description is made from a routes listing, routes that change things on a read (sign
+  out, unsubscribe, tracking links, exports, webhooks) are left out of it. The list matches whole
+  words at the start of a name part, and what it leaves out is counted.
+
+**Nowhere else.** Requests could leave by a side door, so each is shut: proxy variables are not
+used for a local address; bughunt always passes its own settings file, so one lying in the working
+folder (which could load code or set a proxy) is never read; a description that pulls parts of
+itself from another host is refused; and only flags that pace or narrow a run may follow `--`.
+
+**The token stays private.** It is taken out of the environment at start, handed to Schemathesis
+through the environment and a settings file that names the variable, and never passed as an
+argument. If the server echoes it back, it is filtered from the report, the log and the results.
 
 ### What counts as a finding
 
 - A 5xx answer to a request the operation should handle.
-- A 2xx answer to a request with no login, on an operation that needs one.
+- A 2xx answer to a request with no login, on an operation that needs one. Marking an operation
+  as open hides this finding, so only whole, well-known names do it (`public`, `auth`, `health`).
 
 And what does not:
 
-- A 501 to an HTTP method the operation does not have. The fuzzer probes made-up methods; refusing
-  them is correct. A 501 to the operation's own method is kept.
+- A 501 to an HTTP method the operation does not have (seen with `--write`). A 501 to the
+  operation's own method is kept.
 - A 429. A rate-limited check proves nothing either way, so it is counted and the report says how
   to rerun.
 
@@ -93,51 +125,95 @@ And what does not:
 
 An operation that only ever answered "not found" (random ids, an empty test database) or "not
 allowed" (this login cannot reach it) was barely tested. The report counts both and gives the
-number that was really exercised. This line exists because a first run looked clean while half the
-API had only said 404.
+number that was really exercised. An operation that could not be tested at all (no connection, a
+broken description) is listed, and the run ends with exit status 2.
 
 ## Fuzzing: run what the repo has
 
-`fuzz` adds no layout of its own. It runs `fuzz/Cargo.toml` targets for Rust and `Fuzz*` tests for
-Go, with seeds (`fuzz/seeds/<target>/`) and a word list (`fuzz/*.dict`) when the repo has them.
+`fuzz` adds no layout of its own. For each language it looks for what a harness for that
+language's fuzzer contains, runs every one it finds, and reads the result.
 
-- A target that never ran to the end (it did not build, the toolchain is missing) is a **failure**,
-  not a clean result.
-- Runs are at low priority so a long fuzz does not make the machine unusable.
+| Language | Found by | Runs with |
+|---|---|---|
+| Rust | `fuzz/Cargo.toml` | cargo-fuzz |
+| Go | `func Fuzz…` in a `_test.go` file | Go itself |
+| Python | `atheris.Setup(` | Atheris |
+| JavaScript, TypeScript | a file with "fuzz" in its path that exports `fuzz` | Jazzer.js |
+| Ruby | `Ruzzy.trace(` (or `Ruzzy.fuzz(` alone) | Ruzzy |
+| Java | `fuzzerTestOneInput` | Jazzer |
+| C, C++ | `LLVMFuzzerTestOneInput` | clang's libFuzzer |
+| PHP | `->setTarget(` | PHP-Fuzzer |
+| anything else | `[[fuzz.target]]` in `bughunt.toml` | your command (AFL++ included) |
+
+Seven of these are libFuzzer underneath, so they take the same flags and print the same final
+statistics, and bughunt reads them the same way. The differences were found by running each one,
+and each is handled where it bites:
+
+- Jazzer and Jazzer.js report a finding only through their exit status, with no summary line.
+  So a non-zero exit is always a failure, whatever the log says.
+- Jazzer.js sets libFuzzer's timeout itself; passing `-timeout` is ignored, so it gets `--timeout`.
+- Ruzzy is killed by libFuzzer's timeout alarm, so the alarm is off and bughunt's own time limit
+  stops a hang. On macOS it is not run through `nice`, which drops the preload a sanitizer needs.
+- PHP-Fuzzer never stops by itself and exits 0 even after a crash, so it is stopped at the time
+  limit and its log is read.
+- AFL++ exits 0 after crashes too, so its `fuzzer_stats` file is read, and a stale one from an
+  earlier run is removed first.
+- A TypeScript target cannot be run directly, so it is compiled first, together with what it
+  imports, to a place where it can still load the repo's packages.
+
+Every run has a hard time limit, so one hanging fuzzer cannot hold up the rest.
+
+**Proof.** `examples/` has a tiny project per language with one sound target and one planted bug.
+CI runs bughunt on each against the real fuzzer: the sound one must come out clean and the planted
+bug must be found *after the target has run*, since a target that failed before trying any input
+did not find anything.
 
 The targets matter more than the runner. A target that only checks "did not crash" is shallow; one
 that checks a promise (decode(encode(x)) == x, nothing secret survives masking, the same result
-however the input is chunked) finds logic bugs. The README and the site say how to write those.
+however the input is chunked) finds logic bugs.
 
 ## One report shape
 
 Every layer reports the same thing: layer, severity, rule, where, a message, evidence (the code
-line, the command that reproduces it, the line that panicked) and a fingerprint. From that:
+line, the command that reproduces it, the line that panicked), what to do about it, weakness ids
+and a fingerprint. From that:
 
-- **text** for people;
+- **text** for a terminal, with control characters replaced so a file name cannot forge lines;
 - **JSON** for scripts;
-- **SARIF 2.1.0** for code-scanning dashboards. Findings with a file get a location; API and fuzz
-  findings carry their evidence in the message.
+- **SARIF 2.1.0** for code-scanning dashboards, including what ran and what was left out;
+- **Markdown** for a pull request or a job summary;
+- **HTML** as one self-contained page that fetches nothing.
 
-Exit status is `0` nothing found, `1` findings, `2` could not run. "Could not run" is never
-reported as "nothing found".
+`audit` runs every layer that can run on a repo and merges them into one such report.
 
 ## The repo being scanned is not trusted
 
-bughunt is pointed at code its user did not write. So:
+bughunt is pointed at code its user did not write, and everything in a report can come from that
+code: file names, code lines, messages.
 
-- `bughunt.toml` in a repo can only add patterns that leave findings out, name a baseline and set
-  fuzz seconds. A misspelt key is an error. What it leaves out is counted.
-- The baseline it names must be a plain path inside the repo and not a link, because
-  `--update-baseline` writes to it.
+- `scan` runs nothing from the repo. Its `bughunt.toml` can only add patterns that leave findings
+  out (counted) and name a baseline, which must be a plain file inside the repo.
 - A `--ref` that starts with `-` is refused, so it cannot become an option to git.
 - Outside tools are run with argument lists, never through a shell.
-- `fuzz` is the exception by nature: it builds and runs the repo's code. Use it only on code you
-  would run the tests of.
+- In an HTML report every value is escaped and only plain `https://` references become links. In
+  Markdown, repo text is escaped and code sits in a fence longer than any run of backticks in it.
+- `fuzz` and `audit` are the exception by nature: they build and run the repo's code, and the
+  commands its `bughunt.toml` names. Use them only on code you would run the tests of.
+
+## bughunt is checked with itself
+
+- **Its own fuzz targets** (`fuzz/`) cover what reads untrusted input: the host guard (compared
+  against a second, browser-grade address parser), the routes reader, the API report reader (also
+  against a simpler model that counts outcomes independently), the scanner output reader, the
+  fuzzer log readers and the report writer (no value may become markup).
+- The first runs found two bugs in under 20 seconds each: the host guard accepted
+  `http://[::1]example.com/` as this machine, and the routes reader let a stray `:` into a path.
+- `bughunt scan .` and `bughunt fuzz .` run on every pull request.
 
 ## What it does not do yet
 
 - An AI pentest agent, and tests for AI features (prompt injection). Both need a model key and a
   budget, so they will be opt-in.
-- Fuzz runners for Node, Python, Ruby and C.
-- Windows. It uses `nice` and `tar` and is tested on macOS and Linux.
+- Java targets written as JUnit `@FuzzTest` in a Maven or Gradle build, and C or C++ projects with
+  a build of their own: give those as a `[[fuzz.target]]` command for now.
+- Windows. It uses `nice` and POSIX paths and is tested on macOS and Linux.

@@ -26,7 +26,7 @@ cd bughunt
 cargo test
 ```
 
-`cargo test` needs nothing else installed. It runs:
+`cargo test` needs nothing else installed, and touches neither the network nor a real scanner. It runs:
 
 - unit tests beside the code in `src/`;
 - [`tests/cli.rs`](tests/cli.rs), which runs the real binary against stand-ins for Opengrep and
@@ -43,14 +43,19 @@ cargo run -- scan ~/code/some-repo
 | File | What it does |
 |---|---|
 | `src/main.rs` | The command line, exit status, and which layer runs. |
-| `src/scan.rs` | Runs Opengrep, then the shortlist: noise rules, unshipped paths, the baseline. |
+| `src/scan.rs` | Runs Opengrep, then the shortlist: style rules, broad rules, unshipped paths, the baseline. |
 | `src/api.rs` | The host check, routes to OpenAPI, runs Schemathesis, reads its report. |
-| `src/fuzz.rs` | Finds and runs a repo's fuzz targets (Rust, Go) and reads their logs. |
+| `src/fuzz/mod.rs` | Runs fuzz targets and reads each engine's result (libFuzzer, Go, AFL++, PHP-Fuzzer). |
+| `src/fuzz/langs.rs` | One function per language: finds its targets and builds the command for each. |
+| `src/audit.rs` | `bughunt audit`: every layer into one report. |
 | `src/finding.rs` | The one shape every layer reports in. |
-| `src/output.rs` | Text, JSON and SARIF. |
+| `src/output.rs` | Text, JSON, SARIF, Markdown and HTML. |
 | `src/config.rs` | `bughunt.toml`. |
 | `src/tools.rs` | Finding and running outside tools; fingerprints. |
 | `src/doctor.rs` | `bughunt doctor`. |
+| `tests/cli.rs` | The real binary against stand-ins for the outside tools. |
+| `tests/e2e.sh`, `examples/` | Each language's runner against its real fuzzer. |
+| `fuzz/` | Fuzz targets for bughunt's own parsers and report writer. |
 
 ## Changing what counts as noise
 
@@ -67,15 +72,36 @@ nothing.
 
 ## Adding a fuzz runner for a language
 
-A runner in `src/fuzz.rs` does three things:
+Run the fuzzer by hand first and keep its real output: two of the runners here would have been
+wrong if written from the fuzzer's documentation alone. Then:
 
-1. **Detects** the targets from files the repo already has (no bughunt-specific layout).
-2. **Runs** each target for the given seconds, at low priority, with its output in a log file.
-3. **Reads the log** in a small pure function (like `libfuzzer_outcome`) that returns how many
-   inputs ran and whether one failed, with tests for a clean run, a crash, a hang, and a run that
-   never started.
+1. **A function in `src/fuzz/langs.rs`** that finds the targets from what a harness for that
+   fuzzer contains (no bughunt-specific layout), says what is missing when its tools are not
+   installed, and builds the command for each target. Add it to `detect` and `KEYS`.
+2. **A reader in `src/fuzz/mod.rs`**, only if the fuzzer is not libFuzzer underneath: a small pure
+   function that returns how many inputs ran and whether one failed, with tests for a clean run, a
+   crash, and a run that never started. A run that never started is a failure, not a clean result.
+3. **An example in `examples/<language>/`** with a target named `sound` that holds a real promise
+   and one named `planted` with a bug a fuzzer finds in seconds.
+4. **A line in the `runners` matrix in `.github/workflows/ci.yml`** that installs the fuzzer.
+   `tests/e2e.sh <language>` then proves it: sound is clean, planted is found after it has run.
 
-A run that never started is a failure, not a clean result.
+A fuzzer that fits none of this can always be used through `[[fuzz.target]]`.
+
+## Fuzzing bughunt itself
+
+Anything that reads text bughunt did not write (an address, a tool's output, a log, a repo's file
+names) gets a target in `fuzz/fuzz_targets/` that checks a promise, not only "did not crash":
+
+```sh
+cargo +nightly fuzz list
+cargo +nightly fuzz run host fuzz/corpus/host fuzz/seeds/host -- -dict=fuzz/bughunt.dict -max_total_time=60
+# or, with bughunt itself:
+bughunt fuzz . --only rust
+```
+
+When a target fails, fix the cause, add a unit test with the input, and copy the failing input
+into `fuzz/seeds/<target>/`.
 
 ## Before you open a pull request
 

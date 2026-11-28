@@ -1,0 +1,68 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Reports — bughunt</title>
+<meta name="description" content="One report from every layer, as text, Markdown, HTML, JSON or SARIF, with evidence and fix advice for each finding.">
+<link rel="canonical" href="https://sundarshahi.github.io/bughunt/reports.html">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<meta name="theme-color" content="#1f6f78">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="bughunt">
+<meta property="og:title" content="Reports — bughunt">
+<meta property="og:description" content="One report from every layer, as text, Markdown, HTML, JSON or SARIF, with evidence and fix advice for each finding.">
+<meta property="og:url" content="https://sundarshahi.github.io/bughunt/reports.html">
+<meta name="twitter:card" content="summary">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="wrap"><a class="brand" href="./"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="14" cy="14" r="9" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="14" cy="14" r="3" fill="currentColor"/><path d="M21 21l8 8" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/></svg>bughunt</a><nav aria-label="Main"><a href="install.html">Install</a><a href="scan.html">Read the code</a><a href="api.html">Attack an API</a><a href="fuzz.html">Fuzz</a><a href="reports.html" aria-current="page">Reports</a><a href="ci.html">Use in CI</a><a href="https://github.com/sundarshahi/bughunt">GitHub</a></nav></div></header>
+<main id="main"><div class="wrap doc"><aside><h2>Docs</h2><nav aria-label="Docs"><a href="install.html">Install</a><a href="scan.html">Read the code</a><a href="api.html">Attack an API</a><a href="fuzz.html">Fuzz</a><a href="reports.html" aria-current="page">Reports</a><a href="ci.html">Use in CI</a><a href="settings.html">Settings</a><a href="safety.html">Safety</a><a href="found.html">What it has found</a></nav></aside><article>
+
+<h1>Reports</h1>
+<p class="lede">Every layer reports in the same shape, so one command can give you one report, in the form its reader needs.</p>
+<h2>One report from every layer</h2>
+<pre><code>bughunt audit ~/code/shop
+bughunt audit ~/code/shop --url http://localhost:3000 --spec openapi.json --token-file token</code></pre>
+<p><code>audit</code> reads the code and runs the repo's fuzz targets. Give it <code>--url</code> and a description of the API and it attacks the running app too. <code>--skip scan</code> or <code>--skip fuzz</code> leaves a layer out.</p>
+<p><a href="sample-report.html">See a sample report</a>, made by bughunt from a small demo app with planted bugs.</p>
+<h2>Formats</h2>
+<pre><code>bughunt audit . --format html --output report.html
+bughunt audit . --format markdown &gt;&gt; &quot;$GITHUB_STEP_SUMMARY&quot;
+bughunt scan . --format sarif --output report.sarif</code></pre>
+<div class="table-scroll"><table>
+<thead><tr><th><code>--format</code></th><th>For</th></tr></thead>
+<tbody>
+<tr><td><code>text</code> (default)</td><td>Reading in a terminal.</td></tr>
+<tr><td><code>markdown</code></td><td>A pull request comment or a CI job summary.</td></tr>
+<tr><td><code>html</code></td><td>One self-contained page to send someone. It has no scripts and fetches nothing, so it is safe to open and works offline.</td></tr>
+<tr><td><code>json</code></td><td>Scripts: every section and finding, with every field.</td></tr>
+<tr><td><code>sarif</code></td><td>GitHub's code-scanning tab and most security dashboards (SARIF 2.1.0).</td></tr>
+</tbody></table></div>
+<h2>What a report says</h2>
+<ol>
+<li><strong>The result, first</strong>: how many findings and how serious, or "No findings". If part of the run did not happen, it says so in the same sentence.</li>
+<li><strong>What ran</strong>, layer by layer: how much was read or tested, what was left out and why, and what was not really reached.</li>
+<li><strong>Each finding</strong>, most serious first.</li>
+</ol>
+<h2>What a finding carries</h2>
+<div class="table-scroll"><table>
+<thead><tr><th>Part</th><th>What it is</th></tr></thead>
+<tbody>
+<tr><td>Where</td><td>A file and line, an API operation, or a fuzz target.</td></tr>
+<tr><td>Evidence</td><td>The code line; the answer and the <code>curl</code> command that reproduces it; the line that panicked and the input that caused it.</td></tr>
+<tr><td>Fix</td><td>What to do about it: the rule's suggested change, how to handle the bad input, the command that replays a failing input.</td></tr>
+<tr><td>References</td><td>Weakness ids such as <code>CWE-89</code>, the OWASP category, and links that explain the rule.</td></tr>
+<tr><td>Fingerprint</td><td>The finding's identity, which stays the same when its line moves. It is what <a href="scan.html#baseline">the baseline</a> records.</td></tr>
+</tbody></table></div>
+<h2>A report never calls "did not run" clean</h2>
+<p>If the scanner is missing, a fuzzer is not installed, or the API server is down, that layer appears in the report as <strong>did not run</strong> with the reason, the other layers still run, and the exit status is 2 unless there are findings (then it is 1). A dashboard reading the SARIF sees the same, as a failed run.</p>
+<h2>Reports are safe to open</h2>
+<p>Everything in a report can come from the code that was scanned: file names, code, messages. In the HTML page every value is escaped and only plain <code>https://</code> references become links. In the terminal, control characters are replaced, so a file name cannot forge lines or clear the screen. bughunt's own fuzz targets check this.</p>
+
+</article></div></main>
+<footer class="foot"><div class="wrap"><span>bughunt is free and open source (MIT or Apache-2.0). No paid plan, no accounts, no telemetry.</span><span><a href="https://github.com/sundarshahi/bughunt">Source</a> · <a href="https://github.com/sundarshahi/bughunt/blob/main/CONTRIBUTING.md">Contribute</a> · <a href="safety.html#report">Report a security issue</a></span></div></footer>
+</body>
+</html>

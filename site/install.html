@@ -18,8 +18,8 @@
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
-<header class="top"><div class="wrap"><a class="brand" href="./"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="14" cy="14" r="9" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="14" cy="14" r="3" fill="currentColor"/><path d="M21 21l8 8" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/></svg>bughunt</a><nav aria-label="Main"><a href="install.html" aria-current="page">Install</a><a href="scan.html">Read the code</a><a href="api.html">Attack an API</a><a href="fuzz.html">Fuzz</a><a href="ci.html">Use in CI</a><a href="https://github.com/sundarshahi/bughunt">GitHub</a></nav></div></header>
-<main id="main"><div class="wrap doc"><aside><h2>Docs</h2><nav aria-label="Docs"><a href="install.html" aria-current="page">Install</a><a href="scan.html">Read the code</a><a href="api.html">Attack an API</a><a href="fuzz.html">Fuzz</a><a href="ci.html">Use in CI</a><a href="settings.html">Settings</a><a href="safety.html">Safety</a></nav></aside><article>
+<header class="top"><div class="wrap"><a class="brand" href="./"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="14" cy="14" r="9" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="14" cy="14" r="3" fill="currentColor"/><path d="M21 21l8 8" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/></svg>bughunt</a><nav aria-label="Main"><a href="install.html" aria-current="page">Install</a><a href="scan.html">Read the code</a><a href="api.html">Attack an API</a><a href="fuzz.html">Fuzz</a><a href="reports.html">Reports</a><a href="ci.html">Use in CI</a><a href="https://github.com/sundarshahi/bughunt">GitHub</a></nav></div></header>
+<main id="main"><div class="wrap doc"><aside><h2>Docs</h2><nav aria-label="Docs"><a href="install.html" aria-current="page">Install</a><a href="scan.html">Read the code</a><a href="api.html">Attack an API</a><a href="fuzz.html">Fuzz</a><a href="reports.html">Reports</a><a href="ci.html">Use in CI</a><a href="settings.html">Settings</a><a href="safety.html">Safety</a><a href="found.html">What it has found</a></nav></aside><article>
 
 <h1>Install bughunt</h1>
 <p class="lede">One command for bughunt itself. Each layer then needs one outside tool, and <code>bughunt doctor</code> tells you which are missing.</p>
@@ -36,12 +36,12 @@
 <tbody>
 <tr><td><a href="scan.html">Read the code</a></td><td>Opengrep, git</td><td><code>curl -fsSL https://raw.githubusercontent.com/opengrep/opengrep/main/install.sh | bash</code></td></tr>
 <tr><td><a href="api.html">Attack an API</a></td><td>uv</td><td><code>brew install uv</code>, or see the uv docs. It runs Schemathesis without installing it.</td></tr>
-<tr><td><a href="fuzz.html">Fuzz</a> (Rust)</td><td>cargo-fuzz, nightly Rust</td><td><code>cargo install cargo-fuzz</code> and <code>rustup toolchain install nightly</code></td></tr>
-<tr><td><a href="fuzz.html">Fuzz</a> (Go)</td><td>Go</td><td>Fuzzing is built into Go.</td></tr>
+<tr><td><a href="fuzz.html">Fuzz</a></td><td>the fuzzer for each language you have targets in</td><td>See <a href="fuzz.html#languages">the list per language</a>.</td></tr>
 </tbody></table></div>
 <p>You only need the tools for the layers you use.</p>
 <h2>First run</h2>
-<pre><code>bughunt scan ~/code/shop
+<pre><code>bughunt audit ~/code/shop                 # read the code and run its fuzz targets: one report
+bughunt scan ~/code/shop
 bughunt api --url http://localhost:3000 --spec openapi.json
 bughunt fuzz ~/code/parser</code></pre>
 <h2>Update</h2>
