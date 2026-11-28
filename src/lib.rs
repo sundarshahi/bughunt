@@ -6,12 +6,17 @@
 pub mod api;
 pub mod audit;
 pub mod config;
+pub mod deps;
 pub mod doctor;
 pub mod finding;
 pub mod fuzz;
+pub mod infra;
+pub mod lab;
 pub mod output;
 pub mod scan;
+pub mod secrets;
 pub mod tools;
+pub mod web;
 
 use std::path::PathBuf;
 

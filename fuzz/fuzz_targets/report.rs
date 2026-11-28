@@ -45,6 +45,7 @@ fuzz_target!(|i: Input| {
         fix: i.fix.as_deref().map(mark),
         references: i.references.iter().take(4).cloned().chain([mark("ref")]).collect(),
         fingerprint: mark("fp"),
+        status: None,
     });
 
     let page = output::render(&r, Format::Html);

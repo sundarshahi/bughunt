@@ -1,0 +1,5 @@
+# Planted: old versions with published vulnerabilities. Nothing here is imported.
+Django==3.2.0
+PyYAML==5.3
+requests==2.19.0
+Jinja2==2.10

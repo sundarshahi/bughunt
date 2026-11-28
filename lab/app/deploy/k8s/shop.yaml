@@ -1,0 +1,20 @@
+# Planted: a privileged pod that can become root on its host.
+apiVersion: apps/v1
+kind: Deployment
+metadata:
+  name: shop
+spec:
+  replicas: 1
+  selector:
+    matchLabels: {app: shop}
+  template:
+    metadata:
+      labels: {app: shop}
+    spec:
+      hostNetwork: true
+      containers:
+        - name: shop
+          image: lab/shop:latest
+          securityContext:
+            privileged: true
+            allowPrivilegeEscalation: true

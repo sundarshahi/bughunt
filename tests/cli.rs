@@ -371,7 +371,7 @@ fn audit_runs_every_layer_into_one_report_and_says_what_did_not_run() {
     let o = s.bughunt(&["audit", "repo", "--format", "html", "--output", "report.html"]);
     assert_eq!(code(&o), 1, "{}", err(&o));
     let page = s.read("report.html");
-    assert!(page.contains("<p class=\"verdict high\">1 finding: 1 high, 0 medium.</p>"), "{page}");
+    assert!(page.contains("<p class=\"verdict high\">1 finding: 1 high.</p>"), "{page}");
     assert!(
         page.contains("<h3>Read the code</h3>") && page.contains("<h3>Fuzz: your own commands (bughunt.toml)</h3>"),
         "{page}"
@@ -611,4 +611,27 @@ fn two_users_are_checked_against_each_other_and_their_tokens_stay_private() {
     let o = s.bughunt(&[&LOCAL[..], &["spec.json", "--peer", "alice=alice.token"]].concat());
     assert_eq!(code(&o), 2);
     assert!(err(&o).contains("at least two users"), "{}", err(&o));
+}
+
+#[test]
+fn a_retest_marks_findings_new_or_still_open_and_lists_what_was_fixed() {
+    let s = Sandbox::new("retest");
+    s.tool("opengrep", FAKE_OPENGREP);
+    let o = s.bughunt(&["scan", "repo", "--format", "json", "--output", "first.json"]);
+    assert_eq!(code(&o), 1, "{}", err(&o));
+    // The flagged line changes: the old finding is fixed, and a new one appears.
+    s.write("repo/app/order.rb", "class Order\n  Order.where(\"name = #{params[:name]}\")\nend\n");
+    let o = s.bughunt(&["scan", "repo", "--compare", "first.json", "--format", "markdown"]);
+    let md = out(&o);
+    assert_eq!(code(&o), 1, "{}", err(&o));
+    assert!(md.contains("**Retest.** Compared with first.json: 1 new, 0 still open, 1 fixed."), "{md}");
+    assert!(md.contains("· sql-injection · `app/order.rb:2` · new"), "{md}");
+    assert!(md.contains("## Fixed since the earlier report"), "{md}");
+    assert!(
+        md.contains("## Summary") && md.contains("**Overall risk.** High:") && md.contains("## Scope and method"),
+        "{md}"
+    );
+    let o = s.bughunt(&["scan", "repo", "--compare", "repo/app/order.rb"]);
+    assert_eq!(code(&o), 2);
+    assert!(err(&o).contains("is not a bughunt JSON report"), "{}", err(&o));
 }

@@ -1,0 +1,10 @@
+{"openapi": "3.0.3", "info": {"title": "Lab shop", "version": "1"},
+ "security": [{"bearer": []}],
+ "components": {
+   "securitySchemes": {"bearer": {"type": "http", "scheme": "bearer"}},
+   "schemas": {"Order": {"type": "object", "properties": {"id": {"type": "integer"}, "owner": {"type": "string"}, "total": {"type": "integer"}}, "required": ["id", "owner", "total"]}}},
+ "paths": {
+   "/api/orders": {"get": {"responses": {"200": {"description": "mine", "content": {"application/json": {"schema": {"type": "array", "items": {"$ref": "#/components/schemas/Order"}}}}}}}},
+   "/api/orders/{id}": {"get": {"parameters": [{"name": "id", "in": "path", "required": true, "schema": {"type": "integer", "minimum": 1}}],
+     "responses": {"200": {"description": "one", "content": {"application/json": {"schema": {"$ref": "#/components/schemas/Order"}}}}, "404": {"description": "none"}}}},
+   "/api/admin/stats": {"get": {"responses": {"200": {"description": "numbers"}}}}}}

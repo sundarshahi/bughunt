@@ -100,7 +100,7 @@ pub fn run(a: &Args, ctx: &Ctx) -> Result<Report> {
 }
 
 /// A layer that cannot run is written into the report as such; the others still run.
-fn layer(report: &mut Report, key: &'static str, title: &str, result: Result<Report>) {
+pub fn layer(report: &mut Report, key: &'static str, title: &str, result: Result<Report>) {
     match result {
         Ok(done) => report.absorb(done),
         Err(why) => report.could_not_run(key, title, why),

@@ -1,4 +1,4 @@
-use bughunt::{api, audit, doctor, fuzz, output, scan, tools, Ctx, Format};
+use bughunt::{api, audit, deps, doctor, fuzz, infra, lab, output, scan, secrets, tools, web, Ctx, Format};
 use clap::{Parser, Subcommand};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -25,18 +25,32 @@ struct Cli {
     /// Settings file (default: bughunt.toml in the repo, when there is one)
     #[arg(long, global = true, value_name = "FILE")]
     config: Option<PathBuf>,
+    /// A retest: an earlier JSON report. Findings are marked new or still open, and what it had
+    /// that this run did not find is listed as fixed
+    #[arg(long, global = true, value_name = "REPORT.json")]
+    compare: Option<PathBuf>,
 }
 
 #[derive(Subcommand)]
 enum Cmd {
     /// What is installed, and how to get the rest
     Doctor,
+    /// The pentest lab: a shop that is vulnerable on purpose, attacked by every layer and scored
+    Lab(lab::Args),
     /// Every layer that can run on this repo, as one report
     Audit(audit::Args),
     /// Read the code (Opengrep, 30+ languages) and list what is worth a person's time
     Scan(scan::Args),
+    /// Find the packages a repo uses that have published vulnerabilities (osv-scanner)
+    Deps(deps::Args),
+    /// Find leaked keys, passwords and tokens, in the files and the whole git history (gitleaks)
+    Secrets(secrets::Args),
+    /// Check containers, Kubernetes, cloud templates (trivy) and CI workflows (zizmor)
+    Infra(infra::Args),
     /// Attack a running API (Schemathesis): server errors and missing login checks
     Api(api::Args),
+    /// Scan a running web app: crawl it, then attack its pages and parameters (katana, nuclei)
+    Web(web::Args),
     /// Run the repo's own fuzz targets (Rust, Go, Python, JavaScript, Ruby, Java, C/C++, PHP)
     Fuzz(fuzz::Args),
 }
@@ -52,18 +66,36 @@ fn main() -> ExitCode {
             doctor::run();
             return ExitCode::SUCCESS;
         }
+        Cmd::Lab(a) => lab::run(&a, &ctx),
         Cmd::Audit(a) => audit::run(&a, &ctx),
         Cmd::Scan(a) => scan::run(&a, &ctx),
+        Cmd::Deps(a) => deps::run(&a, &ctx),
+        Cmd::Secrets(a) => secrets::run(&a, &ctx),
+        Cmd::Infra(a) => infra::run(&a, &ctx),
         Cmd::Api(a) => api::run(&a, &ctx),
+        Cmd::Web(a) => web::run(&a, &ctx),
         Cmd::Fuzz(a) => fuzz::run(&a, &ctx),
     };
-    let report = match report {
+    let mut report = match report {
         Ok(r) => r,
         Err(e) => {
             eprintln!("bughunt: {e}");
             return ExitCode::from(2);
         }
     };
+    if let Some(earlier) = &cli.compare {
+        let text = match std::fs::read_to_string(earlier) {
+            Ok(t) => t,
+            Err(e) => {
+                eprintln!("bughunt: could not read {}: {e}", earlier.display());
+                return ExitCode::from(2);
+            }
+        };
+        if let Err(e) = report.compare(&text, earlier.display().to_string()) {
+            eprintln!("bughunt: {e}");
+            return ExitCode::from(2);
+        }
+    }
     let text = output::render(&report, cli.format);
     match &cli.output {
         None => {
@@ -79,7 +111,9 @@ fn main() -> ExitCode {
             eprintln!("{} findings; report written to {}", report.findings.len(), path.display());
         }
     }
-    if !report.findings.is_empty() {
+    if let Some(code) = report.exit {
+        ExitCode::from(code)
+    } else if !report.findings.is_empty() {
         ExitCode::from(1)
     } else if report.incomplete() {
         // A layer that did not run found nothing, which is not the same as nothing being there.
