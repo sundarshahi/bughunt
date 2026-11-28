@@ -1062,9 +1062,11 @@ fn draw_lab(f: &mut Frame, d: &Data, scroll: u16) {
             Some((n, b)) => (n.to_string(), b.trim_end_matches(')').trim_start_matches("by ").to_string()),
             None => (text.to_string(), String::new()),
         };
+        // The layer ("infrastructure", 14) stays whole; the name gives way in a narrow terminal.
+        let room = (body.width as usize).saturating_sub(4 + 16).clamp(20, 58);
         lines.push(Line::from(vec![
             Span::styled(format!("  {sign} "), style),
-            Span::raw(format!("{name:<58}")),
+            Span::raw(format!("{:<room$}  ", cut(&name, room))),
             Span::styled(layer_word(&by).to_string(), ink::muted()),
         ]));
     }
@@ -1280,12 +1282,16 @@ mod tests {
                         .into(),
                     "found      SQL injection (by scan)".into(),
                     "MISSED     Reflected XSS (web or scan)".into(),
+                    "found      A workflow running pull-request code with write access (by infra)".into(),
                 ],
             },
         );
         let text = screen(&mut d, Screen::Lab, &mut Browse::default(), 100);
         assert!(text.contains("1 of 2 planted holes found"), "{text}");
         assert!(text.contains("✓ SQL injection") && text.contains("✗ Reflected XSS"), "{text}");
+        // In a narrow terminal the names give way, so the layer that found each hole stays whole.
+        let narrow = screen(&mut d, Screen::Lab, &mut Browse::default(), 75);
+        assert!(narrow.contains("infrastructure"), "{narrow}");
     }
 
     #[test]
