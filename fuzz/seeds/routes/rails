@@ -1,0 +1,2 @@
+   api_orders GET    /api/v1/orders(.:format)      api/v1/orders#index
+   api_order GET    /api/v1/orders/:id(.:format)      api/v1/orders#show

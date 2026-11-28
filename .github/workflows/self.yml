@@ -1,0 +1,39 @@
+name: self
+
+# bughunt, run on bughunt: its own code is read, and its own parsers are fuzzed.
+# A minute per fuzz target on pull requests that touch the code; ten minutes each on Mondays.
+on:
+  pull_request:
+    paths: ["src/**", "fuzz/**", "Cargo.toml", "Cargo.lock", "bughunt.toml", ".github/workflows/self.yml"]
+  schedule:
+    - cron: "41 3 * * 1"
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  check:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    env:
+      SECONDS_PER_TARGET: ${{ github.event_name == 'pull_request' && '60' || '600' }}
+    steps:
+      - uses: actions/checkout@v7
+      - run: cargo build --release --locked
+      - name: Tools
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/opengrep/opengrep/main/install.sh | bash
+          rustup toolchain install nightly --profile minimal
+          cargo install cargo-fuzz --locked
+          echo "$HOME/.opengrep/cli/latest" >> "$GITHUB_PATH"
+      - name: Read its own code
+        run: target/release/bughunt scan .
+      - name: Fuzz its own parsers
+        run: target/release/bughunt fuzz . --only rust --seconds "$SECONDS_PER_TARGET"
+      - uses: actions/upload-artifact@v7
+        if: failure()
+        with:
+          name: failing-inputs
+          path: fuzz/artifacts
+          retention-days: 14

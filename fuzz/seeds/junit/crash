@@ -1,0 +1,12 @@
+<testsuites><testsuite name="s"><testcase name="GET /api/x"><failure message="ST101">1. Test Case ID: a
+
+- ST101 Server error
+
+[500] Internal Server Error:
+
+    `x`
+
+Reproduce with:
+
+    curl -X GET http://localhost/api/x
+</failure></testcase></testsuite></testsuites>

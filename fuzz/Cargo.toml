@@ -1,0 +1,67 @@
+[package]
+name = "bughunt-fuzz"
+version = "0.0.0"
+publish = false
+edition = "2021"
+
+[package.metadata]
+cargo-fuzz = true
+
+# Its own workspace: nightly-only, never part of bughunt's build, lint or release.
+[workspace]
+
+[dependencies]
+libfuzzer-sys = { version = "0.4", features = ["arbitrary-derive"] }
+bughunt = { path = ".." }
+serde_json = "1"
+# A second, browser-grade reader of addresses to check the host guard against.
+url = "2"
+
+[[bin]]
+name = "host"
+path = "fuzz_targets/host.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "junit"
+path = "fuzz_targets/junit.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "junit_model"
+path = "fuzz_targets/junit_model.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "routes"
+path = "fuzz_targets/routes.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "scan_json"
+path = "fuzz_targets/scan_json.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "report"
+path = "fuzz_targets/report.rs"
+test = false
+doc = false
+bench = false
+
+[[bin]]
+name = "logs"
+path = "fuzz_targets/logs.rs"
+test = false
+doc = false
+bench = false

@@ -1,0 +1,1 @@
+{"results":[{"check_id":"cache.opengrep-rules.ruby.sql-injection","path":"/work/shop/app/a.rb","start":{"line":2},"extra":{"message":"m","severity":"ERROR","lines":"x"}}],"paths":{"scanned":["a"]}}
