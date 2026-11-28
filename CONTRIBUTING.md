@@ -18,7 +18,7 @@ what it is.
 
 ## Set up
 
-Rust 1.86 or newer, on macOS or Linux.
+Rust 1.88 or newer, on macOS or Linux.
 
 ```sh
 git clone https://github.com/sundarshahi/bughunt

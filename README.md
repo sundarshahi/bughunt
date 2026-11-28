@@ -61,7 +61,7 @@ bughunt doctor
 ```
 
 macOS and Linux. The script checks the download's SHA-256 before installing to `~/.local/bin`.
-From source: `cargo install --git https://github.com/sundarshahi/bughunt` (Rust 1.86 or newer).
+From source: `cargo install --git https://github.com/sundarshahi/bughunt` (Rust 1.88 or newer).
 
 Each layer runs outside tools (Opengrep, Schemathesis through `uv`, and each language's own
 fuzzer); `bughunt doctor` says which are missing and how to get them. You only need the ones you use.

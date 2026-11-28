@@ -53,7 +53,7 @@
 
 ### Other
 
-- Needs Rust 1.86 or newer to build from source (was 1.85), for quick-xml 0.42.
+- Needs Rust 1.88 or newer to build from source (was 1.85), for quick-xml 0.42 and ratatui 0.30.
 - Dependencies updated: quick-xml 0.42, toml 1.2, clap 4.6.10. New: ratatui 0.30, for the screens.
 - Fetching the scanner's rules no longer prints git's output on the terminal.
 
