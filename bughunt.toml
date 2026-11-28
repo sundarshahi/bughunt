@@ -1,8 +1,8 @@
 # bughunt's own settings, for when it is run on itself.
-# The example targets hold bugs on purpose.
+# The examples and the lab hold bugs on purpose.
 
 [scan]
-ignore_paths = ["^examples/"]
+ignore_paths = ["^examples/", "^lab/"]
 
 [fuzz]
-ignore_paths = ["^examples/"]
+ignore_paths = ["^examples/", "^lab/"]

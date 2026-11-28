@@ -363,12 +363,16 @@ fn audit_runs_every_layer_into_one_report_and_says_what_did_not_run() {
     let o = s.bughunt(&["audit", "repo"]);
     let text = out(&o);
     assert_eq!(code(&o), 2, "nothing found, but a layer did not run: {text}{}", err(&o));
+    // Every layer that reads the repo is tried; each missing engine is named, never skipped quietly.
+    for missing in ["osv-scanner is not installed", "gitleaks is not installed", "trivy is not installed"] {
+        assert!(text.contains(missing), "{missing}: {text}");
+    }
     assert!(text.contains("== Read the code ==\ndid not run: opengrep is not installed"), "{text}");
     assert!(text.contains("== Fuzz: your own commands (bughunt.toml) ==\nclean   ok"), "{text}");
     assert!(err(&o).contains("part of this did not run"), "{}", err(&o));
 
     s.tool("opengrep", FAKE_OPENGREP);
-    let o = s.bughunt(&["audit", "repo", "--format", "html", "--output", "report.html"]);
+    let o = s.bughunt(&["audit", "repo", "--skip", "deps,secrets,infra", "--format", "html", "--output", "report.html"]);
     assert_eq!(code(&o), 1, "{}", err(&o));
     let page = s.read("report.html");
     assert!(page.contains("<p class=\"verdict high\">1 finding: 1 high.</p>"), "{page}");
@@ -378,7 +382,7 @@ fn audit_runs_every_layer_into_one_report_and_says_what_did_not_run() {
     );
     assert!(page.contains("Order.where(&quot;id = #{params[:id]}&quot;)"), "{page}");
 
-    let o = s.bughunt(&["audit", "repo", "--skip", "scan", "--format", "markdown"]);
+    let o = s.bughunt(&["audit", "repo", "--skip", "scan,deps,secrets,infra", "--format", "markdown"]);
     assert_eq!(code(&o), 0, "{}", out(&o));
     assert!(out(&o).contains("**No findings.**") && !out(&o).contains("Read the code"), "{}", out(&o));
     assert_eq!(code(&s.bughunt(&["audit", "repo", "--skip", "everything"])), 2);

@@ -1,7 +1,7 @@
 //! `bughunt audit`: every layer that can run on a repo, as one report.
 
 use crate::finding::Report;
-use crate::{api, fuzz, scan, tools, Ctx, Result};
+use crate::{api, deps, fuzz, infra, scan, secrets, tools, web, Ctx, Result};
 use std::path::PathBuf;
 
 #[derive(clap::Args)]
@@ -20,7 +20,13 @@ pub struct Args {
     /// Seconds per fuzz target (default 60, or `fuzz.seconds` in bughunt.toml)
     #[arg(long)]
     pub seconds: Option<u64>,
-    /// Leave a layer out: scan, fuzz
+    /// A running web app to crawl and scan too (http://localhost:3000)
+    #[arg(long, value_name = "URL")]
+    pub web: Option<String>,
+    /// Check packages against a downloaded copy of the vulnerability database: no package name leaves this machine
+    #[arg(long)]
+    pub offline: bool,
+    /// Leave a layer out: scan, deps, secrets, infra, fuzz
     #[arg(long, value_delimiter = ',', value_name = "LAYER")]
     pub skip: Vec<String>,
     /// Also attack the API running at this address (needs --spec or --rails-routes)
@@ -52,12 +58,15 @@ pub struct Args {
     pub allow_host: Option<String>,
 }
 
+/// The layers that read the repo itself. `api` and `web` run when given an address.
+const LAYERS: [&str; 5] = ["scan", "deps", "secrets", "infra", "fuzz"];
+
 pub fn run(a: &Args, ctx: &Ctx) -> Result<Report> {
     let repo = a.repo.canonicalize().ok().filter(|p| p.is_dir());
     let repo = repo.ok_or_else(|| format!("{} is not a directory", a.repo.display()))?;
     for layer in &a.skip {
-        if !["scan", "fuzz"].contains(&layer.as_str()) {
-            return Err(format!("--skip {layer}: choose from scan, fuzz"));
+        if !LAYERS.contains(&layer.as_str()) {
+            return Err(format!("--skip {layer}: choose from {}", LAYERS.join(", ")));
         }
     }
     let skipped = |layer: &str| a.skip.iter().any(|s| s == layer);
@@ -75,6 +84,17 @@ pub fn run(a: &Args, ctx: &Ctx) -> Result<Report> {
             update_baseline: false,
         };
         layer(&mut report, "scan", "Read the code", scan::run(&args, ctx));
+    }
+    if !skipped("deps") {
+        let args = deps::Args { repo: repo.clone(), offline: a.offline };
+        layer(&mut report, "deps", "Known-vulnerable packages", deps::run(&args, ctx));
+    }
+    if !skipped("secrets") {
+        let args = secrets::Args { repo: repo.clone(), no_history: false };
+        layer(&mut report, "secrets", "Leaked secrets", secrets::run(&args, ctx));
+    }
+    if !skipped("infra") {
+        layer(&mut report, "infra", "Infrastructure", infra::run(&infra::Args { repo: repo.clone() }, ctx));
     }
     if !skipped("fuzz") {
         let args = fuzz::Args { repo: repo.clone(), seconds: a.seconds, only: Vec::new() };
@@ -95,6 +115,10 @@ pub fn run(a: &Args, ctx: &Ctx) -> Result<Report> {
             extra: Vec::new(),
         };
         layer(&mut report, "api", "Attack the API", api::run(&args, ctx));
+    }
+    if let Some(url) = &a.web {
+        let args = web::Args { url: url.clone(), allow_host: a.allow_host.clone(), depth: 3, minutes: 30 };
+        layer(&mut report, "web", "Web app", web::run(&args, ctx));
     }
     Ok(report)
 }
