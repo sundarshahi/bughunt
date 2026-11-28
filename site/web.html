@@ -1,0 +1,59 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Web apps — bughunt web</title>
+<meta name="description" content="bughunt web crawls a running web app and attacks its pages and parameters: SQL injection, XSS, command injection, exposed files, CORS, cookie flags, security headers and TLS.">
+<link rel="canonical" href="https://sundarshahi.github.io/bughunt/web.html">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<meta name="theme-color" content="#1f6f78">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="bughunt">
+<meta property="og:title" content="Web apps — bughunt web">
+<meta property="og:description" content="bughunt web crawls a running web app and attacks its pages and parameters: SQL injection, XSS, command injection, exposed files, CORS, cookie flags, security headers and TLS.">
+<meta property="og:url" content="https://sundarshahi.github.io/bughunt/web.html">
+<meta name="twitter:card" content="summary">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="wrap"><a class="brand" href="./"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="14" cy="14" r="9" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="14" cy="14" r="3" fill="currentColor"/><path d="M21 21l8 8" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/></svg>bughunt</a><nav aria-label="Main"><a href="install.html">Install</a><a href="layers.html">Layers</a><a href="lab.html">Lab</a><a href="ai.html">AI</a><a href="reports.html">Reports</a><a href="ci.html">Use in CI</a><a href="https://github.com/sundarshahi/bughunt">GitHub</a></nav></div></header>
+<main id="main"><div class="wrap doc"><aside><h2>Docs</h2><nav aria-label="Docs"><a href="install.html">Install</a><a href="layers.html">All layers</a><a href="scan.html">Read the code</a><a href="deps.html">Packages, secrets, infra</a><a href="api.html">Attack an API</a><a href="web.html" aria-current="page">Web apps</a><a href="fuzz.html">Fuzz</a><a href="ai.html">AI</a><a href="lab.html">The lab</a><a href="reports.html">Reports</a><a href="ci.html">Use in CI</a><a href="settings.html">Settings</a><a href="safety.html">Safety</a><a href="found.html">What it has found</a></nav></aside><article>
+
+<h1>Web apps</h1>
+<p class="lede"><code>bughunt web</code> crawls a running web app, then checks the site and attacks every parameter it found.</p>
+<div class="note warn"><p><strong>Only against a site you own.</strong> It sends real attack payloads. Like the API layer, it refuses any address that is not this machine unless <code>--allow-host</code> names a test host.</p></div>
+<pre><code>bughunt web --url http://localhost:3000</code></pre>
+<pre><code>3 pages found by crawling, 2 with parameters to attack
+23 checks matched; 7 findings after grouping
+seen (not findings): Form Detection, OpenAPI - Detect, Wappalyzer Technology Detection
+
+  CRIT    1  sqli-error-based
+  CRIT    1  tamronos-rce
+  HIGH    1  generic-env
+  MED     1  cookie-flags-missing
+  MED     1  cors-trusts-other-sites
+  MED     1  reflected-xss
+  LOW     1  missing-security-headers</code></pre>
+<h2>What it checks</h2>
+<ul>
+<li><strong>Every parameter it finds</strong>: SQL injection, cross-site scripting, command and template injection, and more.</li>
+<li><strong>The site</strong>: exposed files (<code>.env</code>, backups, git folders), known vulnerable software, misconfiguration, CORS, cookie flags, security headers.</li>
+<li><strong>TLS</strong> when the address is https.</li>
+</ul>
+<p>Many raw matches say one thing: ten missing headers are one finding, three templates that fetched the same <code>.env</code> are one finding. What is not a weakness (the technology, a form) is listed as seen, not as a finding.</p>
+<h2>What it leaves alone</h2>
+<p>Templates that could take a site down are never run, and no out-of-band server is used, so nothing about your site is sent to a third party. It scans what a visitor without a login sees; logging in is not supported yet.</p>
+<h2>Options</h2>
+<div class="table-scroll"><table><thead><tr><th>Option</th><th>What it does</th></tr></thead><tbody>
+<tr><td><code>--url URL</code></td><td>The running site.</td></tr>
+<tr><td><code>--depth N</code></td><td>How many links deep to crawl (default 3).</td></tr>
+<tr><td><code>--minutes N</code></td><td>The most the whole scan may take (default 30).</td></tr>
+<tr><td><code>--allow-host HOST</code></td><td>Allow one host that is not this machine.</td></tr>
+</tbody></table></div>
+
+</article></div></main>
+<footer class="foot"><div class="wrap"><span>bughunt is free and open source (MIT or Apache-2.0). No paid plan, no accounts, no telemetry.</span><span><a href="https://github.com/sundarshahi/bughunt">Source</a> · <a href="https://github.com/sundarshahi/bughunt/blob/main/CONTRIBUTING.md">Contribute</a> · <a href="safety.html#report">Report a security issue</a></span></div></footer>
+</body>
+</html>

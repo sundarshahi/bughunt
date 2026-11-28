@@ -1,0 +1,49 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Packages, secrets and infrastructure — bughunt</title>
+<meta name="description" content="bughunt deps finds packages with published vulnerabilities, bughunt secrets finds leaked keys in files and git history, bughunt infra checks containers, cloud templates and CI workflows.">
+<link rel="canonical" href="https://sundarshahi.github.io/bughunt/deps.html">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<meta name="theme-color" content="#1f6f78">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="bughunt">
+<meta property="og:title" content="Packages, secrets and infrastructure — bughunt">
+<meta property="og:description" content="bughunt deps finds packages with published vulnerabilities, bughunt secrets finds leaked keys in files and git history, bughunt infra checks containers, cloud templates and CI workflows.">
+<meta property="og:url" content="https://sundarshahi.github.io/bughunt/deps.html">
+<meta name="twitter:card" content="summary">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="wrap"><a class="brand" href="./"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="14" cy="14" r="9" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="14" cy="14" r="3" fill="currentColor"/><path d="M21 21l8 8" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/></svg>bughunt</a><nav aria-label="Main"><a href="install.html">Install</a><a href="layers.html">Layers</a><a href="lab.html">Lab</a><a href="ai.html">AI</a><a href="reports.html">Reports</a><a href="ci.html">Use in CI</a><a href="https://github.com/sundarshahi/bughunt">GitHub</a></nav></div></header>
+<main id="main"><div class="wrap doc"><aside><h2>Docs</h2><nav aria-label="Docs"><a href="install.html">Install</a><a href="layers.html">All layers</a><a href="scan.html">Read the code</a><a href="deps.html" aria-current="page">Packages, secrets, infra</a><a href="api.html">Attack an API</a><a href="web.html">Web apps</a><a href="fuzz.html">Fuzz</a><a href="ai.html">AI</a><a href="lab.html">The lab</a><a href="reports.html">Reports</a><a href="ci.html">Use in CI</a><a href="settings.html">Settings</a><a href="safety.html">Safety</a><a href="found.html">What it has found</a></nav></aside><article>
+
+<h1>Packages, secrets and infrastructure</h1>
+<p class="lede">Three layers that read the repo without running it: what it depends on, what it leaked, and how it is deployed.</p>
+<h2 id="deps">Known-vulnerable packages</h2>
+<pre><code>bughunt deps ~/code/shop
+bughunt deps ~/code/shop --offline     # a downloaded copy of the database: no package name leaves this machine</code></pre>
+<pre><code>CRIT vulnerable-package   django 3.2.0 (PyPI)  | CVE-2021-35042 (9.8)
+     CVE-2022-28346 (9.8)
+     and 33 more
+     fix: Upgrade django to 5.2.17 or later, which fixes every vulnerability listed for 3.2.0, and run the tests.</code></pre>
+<p>Every lockfile and manifest in the repo is read, in every ecosystem osv-scanner knows (npm, PyPI, RubyGems, Go, crates.io, Maven, Packagist, NuGet and more). Each vulnerable package is one finding, rated by its worst published score, with the one version that fixes all of its listed vulnerabilities.</p>
+<div class="note"><p>Without <code>--offline</code>, the names and versions of your packages (never your code) are checked against the OSV database at osv.dev.</p></div>
+<h2 id="secrets">Leaked secrets</h2>
+<pre><code>HIGH generic-api-key-in-files     config/settings.py:3  | payments_api_key = &quot;REDACTED&quot;
+HIGH generic-api-key-in-history   config/old_mail.py:1 (commit 2ef793ad6b)  | MAIL_PASSWORD = &quot;REDACTED&quot;
+     committed in 2ef793ad6b on 2026-11-28</code></pre>
+<p>The files as they are now and the whole git history. A secret deleted from the files is still readable by everyone with a clone, so it is reported apart, with the commit that holds it. No secret is ever shown: it is redacted before bughunt reads it. A key from a known provider in the files is critical.</p>
+<h2 id="infra">Infrastructure</h2>
+<p>Dockerfiles, Kubernetes manifests, Terraform, CloudFormation and Helm (trivy), and GitHub Actions workflows (zizmor): a container that runs as root, a privileged pod, a storage bucket anyone can read, a workflow that runs pull-request code with write access, a pull-request title pasted into a shell command.</p>
+<pre><code>HIGH workflow-template-injection   .github/workflows/preview.yml:13
+     run: echo &quot;Building ${{ github.event.pull_request.title }}&quot;
+     fix: Pass the value through an environment variable and use &quot;$TITLE&quot; in the script, so it is data and never code.</code></pre>
+
+</article></div></main>
+<footer class="foot"><div class="wrap"><span>bughunt is free and open source (MIT or Apache-2.0). No paid plan, no accounts, no telemetry.</span><span><a href="https://github.com/sundarshahi/bughunt">Source</a> · <a href="https://github.com/sundarshahi/bughunt/blob/main/CONTRIBUTING.md">Contribute</a> · <a href="safety.html#report">Report a security issue</a></span></div></footer>
+</body>
+</html>

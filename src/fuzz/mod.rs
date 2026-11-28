@@ -223,6 +223,7 @@ fn failed(key: &str, target: &Target, runs: Option<u64>, evidence: Vec<String>, 
         )),
         references: Vec::new(),
         fingerprint: tools::fingerprint(&["fuzz-failure", key, &target.name]),
+        status: None,
     }
 }
 

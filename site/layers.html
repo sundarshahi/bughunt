@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>All layers — bughunt</title>
+<meta name="description" content="What each bughunt layer checks, the engine it runs, and how they combine into one report.">
+<link rel="canonical" href="https://sundarshahi.github.io/bughunt/layers.html">
+<link rel="icon" href="favicon.svg" type="image/svg+xml">
+<link rel="stylesheet" href="style.css">
+<meta name="theme-color" content="#1f6f78">
+<meta property="og:type" content="website">
+<meta property="og:site_name" content="bughunt">
+<meta property="og:title" content="All layers — bughunt">
+<meta property="og:description" content="What each bughunt layer checks, the engine it runs, and how they combine into one report.">
+<meta property="og:url" content="https://sundarshahi.github.io/bughunt/layers.html">
+<meta name="twitter:card" content="summary">
+</head>
+<body>
+<a class="skip" href="#main">Skip to content</a>
+<header class="top"><div class="wrap"><a class="brand" href="./"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="14" cy="14" r="9" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="14" cy="14" r="3" fill="currentColor"/><path d="M21 21l8 8" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/></svg>bughunt</a><nav aria-label="Main"><a href="install.html">Install</a><a href="layers.html" aria-current="page">Layers</a><a href="lab.html">Lab</a><a href="ai.html">AI</a><a href="reports.html">Reports</a><a href="ci.html">Use in CI</a><a href="https://github.com/sundarshahi/bughunt">GitHub</a></nav></div></header>
+<main id="main"><div class="wrap doc"><aside><h2>Docs</h2><nav aria-label="Docs"><a href="install.html">Install</a><a href="layers.html" aria-current="page">All layers</a><a href="scan.html">Read the code</a><a href="deps.html">Packages, secrets, infra</a><a href="api.html">Attack an API</a><a href="web.html">Web apps</a><a href="fuzz.html">Fuzz</a><a href="ai.html">AI</a><a href="lab.html">The lab</a><a href="reports.html">Reports</a><a href="ci.html">Use in CI</a><a href="settings.html">Settings</a><a href="safety.html">Safety</a><a href="found.html">What it has found</a></nav></aside><article>
+
+<h1>All layers</h1>
+<p class="lede">No single technique finds every bug. Each layer looks at the product a different way, runs the best open-source engine for that job, and reports in the same shape, so one command gives one report.</p>
+<div class="table-scroll"><table>
+<thead><tr><th>Command</th><th>Looks at</th><th>Engine</th></tr></thead>
+<tbody><tr><td><a href="#"><code>bughunt audit</code></a></td><td>every layer that can run, as one report</td><td>all below</td></tr><tr><td><a href="scan.html"><code>bughunt scan</code></a></td><td>the code, in 30+ languages: injection, unsafe output, weak crypto</td><td>Opengrep</td></tr><tr><td><a href="deps.html"><code>bughunt deps</code></a></td><td>packages with published vulnerabilities, and the version that fixes them</td><td>osv-scanner</td></tr><tr><td><a href="deps.html#secrets"><code>bughunt secrets</code></a></td><td>keys, passwords and tokens in the files and the whole git history</td><td>gitleaks</td></tr><tr><td><a href="deps.html#infra"><code>bughunt infra</code></a></td><td>containers, Kubernetes, cloud templates, CI workflows</td><td>trivy, zizmor</td></tr><tr><td><a href="api.html"><code>bughunt api</code></a></td><td>a running REST, GraphQL or gRPC API</td><td>Schemathesis</td></tr><tr><td><a href="web.html"><code>bughunt web</code></a></td><td>a running web app's pages and parameters, TLS</td><td>katana, nuclei</td></tr><tr><td><a href="fuzz.html"><code>bughunt fuzz</code></a></td><td>the repo's fuzz targets in eight languages</td><td>libFuzzer and friends</td></tr><tr><td><a href="ai.html"><code>bughunt ai</code></a></td><td>prompt injection in AI features; a pentest agent on your AI tool</td><td>bughunt, your AI tool</td></tr></tbody></table></div>
+<h2>Everything at once</h2>
+<pre><code>bughunt audit ~/code/shop                                       # code, packages, secrets, infra, fuzz
+bughunt audit ~/code/shop --web http://localhost:3000          # and the running web app
+bughunt audit ~/code/shop --url http://localhost:3000 --spec openapi.json   # and the API</code></pre>
+<p>A layer whose engine is not installed is listed as <strong>did not run</strong> with what to install, and the others still run. <code>bughunt doctor</code> lists every engine and how to get it.</p>
+<h2>What bughunt adds to each engine</h2>
+<ul>
+<li><strong>A shortlist.</strong> Raw output is grouped and ranked: one finding per vulnerable package, per exposed file, per missing cookie flag, not one line per match.</li>
+<li><strong>Severity, evidence and a fix</strong> on every finding, with weakness ids where there are any.</li>
+<li><strong>No say for the scanned repo.</strong> None of the engines may use the repo's own ignore files or inline "ignore" comments.</li>
+<li><strong>"Did not run" is never "clean".</strong> An engine that failed, a folder with nothing to check, a scan that read no files: each is said plainly.</li>
+</ul>
+
+</article></div></main>
+<footer class="foot"><div class="wrap"><span>bughunt is free and open source (MIT or Apache-2.0). No paid plan, no accounts, no telemetry.</span><span><a href="https://github.com/sundarshahi/bughunt">Source</a> · <a href="https://github.com/sundarshahi/bughunt/blob/main/CONTRIBUTING.md">Contribute</a> · <a href="safety.html#report">Report a security issue</a></span></div></footer>
+</body>
+</html>

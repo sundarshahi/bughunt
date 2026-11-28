@@ -1,0 +1,14 @@
+# Planted: runs code from a pull request with the repository's write token, and puts the
+# pull request's title straight into a shell command.
+name: preview
+on: pull_request_target
+permissions: write-all
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ github.event.pull_request.head.sha }}
+      - run: echo "Building ${{ github.event.pull_request.title }}"
+      - run: make preview

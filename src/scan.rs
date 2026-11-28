@@ -390,6 +390,25 @@ fn references(metadata: &serde_json::Value) -> Vec<String> {
     out
 }
 
+/// Rules that flag a credential written into the code.
+fn about_secrets(rule: &str) -> bool {
+    let r = rule.to_ascii_lowercase();
+    r.contains("secret")
+        || r.contains("api-key")
+        || r.contains("password")
+        || r.contains("token")
+        || r.contains("private-key")
+        || r.contains("credential")
+}
+
+/// The code line with every quoted value and every long token replaced.
+fn mask(code: &str) -> String {
+    let quoted = Regex::new(r#"(["'`])[^"'`]{4,}(["'`])"#).unwrap();
+    let long = Regex::new(r"[A-Za-z0-9+/=_\-]{20,}").unwrap();
+    let once = quoted.replace_all(code, "${1}REDACTED${2}");
+    long.replace_all(&once, "REDACTED").into_owned()
+}
+
 pub fn triage(raw: Raw, root: &Path, rules: &Path, f: &Filters, show: Show) -> Triage {
     let mut t = Triage { raw: raw.results.len(), ..Triage::default() };
     let mut seen = HashSet::new();
@@ -413,12 +432,15 @@ pub fn triage(raw: Raw, root: &Path, rules: &Path, f: &Filters, show: Show) -> T
             continue;
         }
         let code = code_line(r, root);
+        // A secret found by reading the code is never shown, and never part of an identity.
+        let code = if about_secrets(&rule) { mask(&code) } else { code };
         t.findings.push(Finding {
             layer: "scan",
             severity: if r.extra.severity == "ERROR" { Severity::High } else { Severity::Medium },
             // ponytail: two identical lines in one file share a fingerprint, so reviewing one
             // reviews both. Count them in the baseline if that ever hides a real one.
             fingerprint: tools::fingerprint(&[&rule, &rel, &code]),
+            status: None,
             subject: format!("{rel}:{}", r.start.line),
             path: Some(rel),
             line: Some(r.start.line),
@@ -544,6 +566,37 @@ mod tests {
         );
         let go = f.iter().find(|x| x.rule.starts_with("go")).unwrap();
         assert!(go.fix.is_none() && go.references.is_empty());
+    }
+
+    #[test]
+    fn a_secret_found_by_reading_the_code_is_never_shown() {
+        let secret = "Qm7vT2xR9pLk4WzN8cYb3HsJ6dFg1AeU";
+        let t = run(
+            vec![
+                flag(
+                    "generic.secrets.security.detected-generic-api-key",
+                    "config/settings.py",
+                    3,
+                    &format!("payments_api_key = \"{secret}\""),
+                    "ERROR",
+                ),
+                flag(
+                    "generic.secrets.security.detected-private-key",
+                    "deploy/key",
+                    1,
+                    &format!("key: {secret}xyz"),
+                    "ERROR",
+                ),
+                flag("python.lang.security.eval", "run.py", 1, "eval(\"1+1\")", "WARNING"),
+            ],
+            &config::Scan::default(),
+            false,
+        );
+        for f in &t.findings {
+            assert!(!f.evidence[0].contains(secret), "{:?}", f.evidence);
+        }
+        let shown: Vec<_> = t.findings.iter().map(|f| f.evidence[0].as_str()).collect();
+        assert_eq!(shown, ["payments_api_key = \"REDACTED\"", "key: REDACTED", "eval(\"1+1\")"]);
     }
 
     #[test]

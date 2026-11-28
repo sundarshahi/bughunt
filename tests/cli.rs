@@ -363,22 +363,27 @@ fn audit_runs_every_layer_into_one_report_and_says_what_did_not_run() {
     let o = s.bughunt(&["audit", "repo"]);
     let text = out(&o);
     assert_eq!(code(&o), 2, "nothing found, but a layer did not run: {text}{}", err(&o));
+    // Every layer that reads the repo is tried; each missing engine is named, never skipped quietly.
+    for missing in ["osv-scanner is not installed", "gitleaks is not installed", "trivy is not installed"] {
+        assert!(text.contains(missing), "{missing}: {text}");
+    }
     assert!(text.contains("== Read the code ==\ndid not run: opengrep is not installed"), "{text}");
     assert!(text.contains("== Fuzz: your own commands (bughunt.toml) ==\nclean   ok"), "{text}");
     assert!(err(&o).contains("part of this did not run"), "{}", err(&o));
 
     s.tool("opengrep", FAKE_OPENGREP);
-    let o = s.bughunt(&["audit", "repo", "--format", "html", "--output", "report.html"]);
+    let o =
+        s.bughunt(&["audit", "repo", "--skip", "deps,secrets,infra", "--format", "html", "--output", "report.html"]);
     assert_eq!(code(&o), 1, "{}", err(&o));
     let page = s.read("report.html");
-    assert!(page.contains("<p class=\"verdict high\">1 finding: 1 high, 0 medium.</p>"), "{page}");
+    assert!(page.contains("<p class=\"verdict high\">1 finding: 1 high.</p>"), "{page}");
     assert!(
         page.contains("<h3>Read the code</h3>") && page.contains("<h3>Fuzz: your own commands (bughunt.toml)</h3>"),
         "{page}"
     );
     assert!(page.contains("Order.where(&quot;id = #{params[:id]}&quot;)"), "{page}");
 
-    let o = s.bughunt(&["audit", "repo", "--skip", "scan", "--format", "markdown"]);
+    let o = s.bughunt(&["audit", "repo", "--skip", "scan,deps,secrets,infra", "--format", "markdown"]);
     assert_eq!(code(&o), 0, "{}", out(&o));
     assert!(out(&o).contains("**No findings.**") && !out(&o).contains("Read the code"), "{}", out(&o));
     assert_eq!(code(&s.bughunt(&["audit", "repo", "--skip", "everything"])), 2);
@@ -611,4 +616,27 @@ fn two_users_are_checked_against_each_other_and_their_tokens_stay_private() {
     let o = s.bughunt(&[&LOCAL[..], &["spec.json", "--peer", "alice=alice.token"]].concat());
     assert_eq!(code(&o), 2);
     assert!(err(&o).contains("at least two users"), "{}", err(&o));
+}
+
+#[test]
+fn a_retest_marks_findings_new_or_still_open_and_lists_what_was_fixed() {
+    let s = Sandbox::new("retest");
+    s.tool("opengrep", FAKE_OPENGREP);
+    let o = s.bughunt(&["scan", "repo", "--format", "json", "--output", "first.json"]);
+    assert_eq!(code(&o), 1, "{}", err(&o));
+    // The flagged line changes: the old finding is fixed, and a new one appears.
+    s.write("repo/app/order.rb", "class Order\n  Order.where(\"name = #{params[:name]}\")\nend\n");
+    let o = s.bughunt(&["scan", "repo", "--compare", "first.json", "--format", "markdown"]);
+    let md = out(&o);
+    assert_eq!(code(&o), 1, "{}", err(&o));
+    assert!(md.contains("**Retest.** Compared with first.json: 1 new, 0 still open, 1 fixed."), "{md}");
+    assert!(md.contains("· sql-injection · `app/order.rb:2` · new"), "{md}");
+    assert!(md.contains("## Fixed since the earlier report"), "{md}");
+    assert!(
+        md.contains("## Summary") && md.contains("**Overall risk.** High:") && md.contains("## Scope and method"),
+        "{md}"
+    );
+    let o = s.bughunt(&["scan", "repo", "--compare", "repo/app/order.rb"]);
+    assert_eq!(code(&o), 2);
+    assert!(err(&o).contains("is not a bughunt JSON report"), "{}", err(&o));
 }

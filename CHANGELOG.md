@@ -2,6 +2,41 @@
 
 ## Unreleased
 
+### New layers
+
+- **`bughunt deps`**: packages with published vulnerabilities (osv-scanner, the OSV database), one
+  finding per package, rated by its worst CVE, with the version that fixes all of them. `--offline`
+  checks against a downloaded copy, so no package name leaves the machine.
+- **`bughunt secrets`**: keys, passwords and tokens in the files and in the whole git history
+  (gitleaks). A secret is never shown. One only in the history is reported apart, with its commit.
+- **`bughunt infra`**: containers, Kubernetes and cloud templates (trivy) and CI workflows (zizmor).
+- **`bughunt web`**: crawls a running web app (katana), then checks the site and every parameter it
+  found (nuclei): SQL injection, XSS, command injection, exposed files, CORS, cookie flags, security
+  headers, and TLS on https. Many raw matches are grouped into findings that say one thing each.
+- **`bughunt ai`**: prompt-injection tests for an app's AI features, and a pentest agent on the
+  user's own AI tool (Claude Code, Codex, Gemini CLI, Copilot CLI), confined to `bughunt probe`.
+- **`bughunt lab`**: a shop vulnerable on purpose, built in, attacked by every layer and scored
+  against an answer key of 21 planted holes. Found 21 of 21; CI requires that on every change.
+- `audit` runs the packages, secrets and infrastructure layers by default, and the web layer with `--web`.
+
+### Reports
+
+- Four severities: critical, high, medium, low. Package findings are rated by CVSS.
+- Markdown and HTML are pentest reports: summary with the overall risk, scope and method, findings
+  most serious first, what was fixed, and what was not covered.
+- `--compare earlier.json` makes any run a retest: each finding is marked new or still open, and
+  what the earlier report had that this run did not find is listed as fixed. A finding from a layer
+  that did not run this time is never called fixed.
+
+### Safety
+
+- None of the new engines lets a scanned repo switch findings off: their own ignore files and inline
+  comments are not used.
+- A secret found by reading the code is masked in the report (0.3.0 printed it).
+- gitleaks can report "not a git repository" and exit 0; bughunt treats that as "did not run".
+
+### Other
+
 - Needs Rust 1.86 or newer to build from source (was 1.85), for quick-xml 0.42.
 - Dependencies updated: quick-xml 0.42, toml 1.2, clap 4.6.10.
 

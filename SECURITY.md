@@ -71,6 +71,37 @@ So you can judge the impact of a report.
   file in the output folder that only your account can read, removed when the run ends. If the server echoes it back in an error, it is
   replaced with `[Filtered]` in the report, the log and the saved results.
 
+**`deps`, `secrets`, `infra`**
+
+- `deps` sends the names and versions of the repo's packages (never its code) to the OSV database
+  at osv.dev, and resolves indirect packages through deps.dev. With `--offline` it downloads the
+  database once and sends nothing.
+- `secrets` runs gitleaks on the files and the git history, with secrets redacted before bughunt
+  reads them. Nothing leaves the machine.
+- `infra` runs trivy, which downloads its checks on first use, and zizmor offline.
+- None of them uses the repo's own ignore files or inline "ignore" comments.
+
+**`web`**
+
+- Crawls and attacks the address you give, with the same guard as `api`: this machine only unless
+  `--allow-host` names a test host. Templates that could take a site down (`dos`, `intrusive`) are
+  never run, and no out-of-band server is used, so nothing about the target goes to a third party.
+- It sends real attack payloads to every parameter it finds. Run it only against a site you own.
+
+**`ai`**
+
+- Prompt-injection tests send eight messages to the chat endpoint you name.
+- A pentest agent runs on your own AI tool and uses your subscription. It is given the repo to read
+  and one command, `bughunt probe`, which keeps to the address you gave, sends only GET, HEAD and
+  OPTIONS unless `--write`, and records every request. Its login tokens sit in a file outside the
+  repo, readable only by your account and removed when the run ends. What your AI tool's own
+  provider sees (the code it reads, the answers it gets) is under your agreement with them.
+
+**`lab`**
+
+- Unpacks a small vulnerable shop into the output folder and runs it on a free port on this machine
+  only, for the length of the run.
+
 **`fuzz` and `audit`**
 
 - **They build and run code from the repo you name**: its fuzz targets, and any command its

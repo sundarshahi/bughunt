@@ -3,16 +3,16 @@
 <head>
 <meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
-<title>bughunt — find bugs three ways with one command</title>
-<meta name="description" content="Free, open-source command-line tool that reads your code, attacks your running API and fuzzes your parsers in eight languages, then gives one report worth reading: text, Markdown, HTML, JSON or SARIF.">
+<title>bughunt — a full security check from one command</title>
+<meta name="description" content="Free, open-source security tool: code, packages, secrets, containers, CI, API, web app, fuzzing and AI features, checked by one command into one report. Proven against a built-in lab with 21 planted holes.">
 <link rel="canonical" href="https://sundarshahi.github.io/bughunt/">
 <link rel="icon" href="favicon.svg" type="image/svg+xml">
 <link rel="stylesheet" href="style.css">
 <meta name="theme-color" content="#1f6f78">
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="bughunt">
-<meta property="og:title" content="bughunt — find bugs three ways with one command">
-<meta property="og:description" content="Free, open-source command-line tool that reads your code, attacks your running API and fuzzes your parsers in eight languages, then gives one report worth reading: text, Markdown, HTML, JSON or SARIF.">
+<meta property="og:title" content="bughunt — a full security check from one command">
+<meta property="og:description" content="Free, open-source security tool: code, packages, secrets, containers, CI, API, web app, fuzzing and AI features, checked by one command into one report. Proven against a built-in lab with 21 planted holes.">
 <meta property="og:url" content="https://sundarshahi.github.io/bughunt/">
 <meta name="twitter:card" content="summary">
 <script type="application/ld+json">{"@context": "https://schema.org", "@type": "SoftwareApplication", "name": "bughunt", "applicationCategory": "DeveloperApplication", "operatingSystem": "macOS, Linux", "description": "Finds bugs three ways with one command: reads the code, attacks the running API, and fuzzes the parsers. Reports as text, JSON or SARIF.", "url": "https://sundarshahi.github.io/bughunt/", "downloadUrl": "https://github.com/sundarshahi/bughunt/releases/latest", "license": "https://opensource.org/licenses/MIT", "offers": {"@type": "Offer", "price": "0", "priceCurrency": "USD"}}</script>
@@ -20,49 +20,57 @@
 </head>
 <body>
 <a class="skip" href="#main">Skip to content</a>
-<header class="top"><div class="wrap"><a class="brand" href="./"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="14" cy="14" r="9" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="14" cy="14" r="3" fill="currentColor"/><path d="M21 21l8 8" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/></svg>bughunt</a><nav aria-label="Main"><a href="install.html">Install</a><a href="scan.html">Read the code</a><a href="api.html">Attack an API</a><a href="fuzz.html">Fuzz</a><a href="reports.html">Reports</a><a href="ci.html">Use in CI</a><a href="https://github.com/sundarshahi/bughunt">GitHub</a></nav></div></header>
+<header class="top"><div class="wrap"><a class="brand" href="./"><svg viewBox="0 0 32 32" aria-hidden="true"><circle cx="14" cy="14" r="9" fill="none" stroke="currentColor" stroke-width="3"/><circle cx="14" cy="14" r="3" fill="currentColor"/><path d="M21 21l8 8" stroke="currentColor" stroke-width="3.5" stroke-linecap="round"/></svg>bughunt</a><nav aria-label="Main"><a href="install.html">Install</a><a href="layers.html">Layers</a><a href="lab.html">Lab</a><a href="ai.html">AI</a><a href="reports.html">Reports</a><a href="ci.html">Use in CI</a><a href="https://github.com/sundarshahi/bughunt">GitHub</a></nav></div></header>
 <main id="main">
 <div class="wrap">
 <section class="hero">
-<h1>Find bugs three ways, with one command</h1>
-<p class="lede">No single technique finds every bug. bughunt reads your code, attacks your running API and fuzzes your parsers, then gives you one report: a short list worth reading, what to do about each finding, and an honest account of what it did not reach.</p>
+<h1>A full security check, from one command</h1>
+<p class="lede">bughunt reads your code, checks your packages and secrets, your containers and CI, attacks your running API and web app, fuzzes your parsers and tests your AI features. Then it gives you one report: what is wrong, how serious, what to do, and honestly what it did not reach.</p>
 <div class="install"><pre><code>curl -fsSL https://raw.githubusercontent.com/sundarshahi/bughunt/main/install.sh | sh</code></pre><p>macOS and Linux. Any language. <a href="install.html">Other ways to install</a></p></div>
 <div class="actions"><a class="btn primary" href="install.html">Install bughunt</a><a href="sample-report.html">See a report</a></div>
 </section>
 
 <section class="section" aria-labelledby="flow-h">
-<h2 id="flow-h">Three layers, one report</h2>
+<h2 id="flow-h">Eight layers, one report</h2>
 <div class="flow">
-<figure><figcaption>Read the code: <code>bughunt scan .</code></figcaption><pre>4,210 raw flags in 1,930 files; <span class="hl">12 worth reading</span>
-left out: 2,140 style, 1,762 broad rules,
-  296 in files that are not shipped
-
-<span class="hl">HIGH</span> sql-injection
-  app/models/order.rb:41</pre></figure>
-<figure><figcaption>Attack the API: <code>bughunt api --url …</code></figcaption><pre>120 operations, 1,430 generated cases
-  41 only ever answered "not found"
-  <span class="hl">at most 67 were really exercised</span>
-
-<span class="hl">HIGH</span> login-not-checked
-  GET /api/reports  [200] OK</pre></figure>
-<figure><figcaption>Fuzz the parsers: <code>bughunt fuzz .</code></figcaption><pre>clean   decode   88,179 inputs
-clean   request  220,766 inputs
-<span class="hl">FAILED  mask</span>
-
-<span class="hl">HIGH</span> fuzz-failure  mask
-  the target failed after 412 inputs</pre></figure>
+<figure><figcaption>Your code: <code>bughunt audit .</code></figcaption><pre>== Read the code ==
+  <span class="hl">17 worth reading</span> of 18 raw flags
+== Known-vulnerable packages ==
+  7 packages, worst <span class="hl">9.8 of 10</span>
+== Leaked secrets ==
+  1 in the files, <span class="hl">1 only in history</span>
+== Infrastructure ==
+  privileged pod, public bucket,
+  <span class="hl">workflow script injection</span></pre></figure>
+<figure><figcaption>Your running app: <code>--url</code>, <code>--web</code></figcaption><pre>== Attack the API ==
+  <span class="hl">bob</span> received the Order
+  that <span class="hl">alice</span> owns
+== Web app ==
+  sqli-error-based <span class="hl">critical</span>
+  exposed .env, CORS, cookies
+== AI ==
+  assistant <span class="hl">obeyed 8 of 8</span> injections</pre></figure>
+<figure><figcaption>Proof: <code>bughunt lab</code></figcaption><pre>== Lab score ==
+<span class="hl">21 of 21</span> planted holes found
+found  SQL injection (by scan)
+found  One user can read another's
+       order (by api)
+found  A secret only in the git
+       history (by secrets)
+found  An AI assistant that follows
+       injected instructions (by ai)</pre></figure>
 </div>
 </section>
 
 <section class="section" aria-labelledby="why-h">
 <h2 id="why-h">Built to be believed</h2>
 <div class="points">
-<div><h3>A shortlist, not a dump</h3><p>A scanner's raw output is about 99% noise. bughunt leaves out style rules and files that are not shipped, counts what it left out, and shows the rest.</p></div>
-<div><h3>Honest about coverage</h3><p>An endpoint that only said "not found" was not tested. A fuzz target that never built did not pass. Each report says how much was really reached.</p></div>
-<div><h3>Only new findings</h3><p>Review the list once and record it. After that, only new flags are reported, even when the code around the old ones moves.</p></div>
-<div><h3>Every kind of API</h3><p>REST, GraphQL and gRPC. Read-only by default; <code>--full</code> sends every method and runs every check, and <code>--peer</code> checks that no user can read another's data.</p></div>
-<div><h3>A report you can send</h3><p>Each finding comes with its evidence and what to do about it. Read it in the terminal, post it on a pull request, send it as one HTML page, or feed it to a dashboard as SARIF.</p></div>
-<div><h3>Any language</h3><p>Reading code covers 30+ languages. Fuzz targets are found and run for Rust, Go, Python, JavaScript, TypeScript, Ruby, Java, C, C++ and PHP. Any other fuzzer can be named as a command.</p></div>
+<div><h3>Measured, not claimed</h3><p>A shop with 21 planted holes is built in. <a href="lab.html">The lab</a> attacks it with every layer and scores the result; CI requires every hole found on every change.</p></div>
+<div><h3>A shortlist, not a dump</h3><p>Raw scanner output is mostly noise. bughunt groups, ranks and counts what it left out, so the report is short enough to read.</p></div>
+<div><h3>Honest about coverage</h3><p>A layer that did not run, an endpoint that only said "not found", a fuzz target that never built: each is said plainly, never counted as clean.</p></div>
+<div><h3>A report you can send</h3><p>Summary with the overall risk, scope and method, findings with evidence and fixes, and a retest that says what is new, still open and fixed.</p></div>
+<div><h3>AI on your own tool</h3><p>Prompt-injection tests need no AI at all. The pentest agent runs on the AI tool you already pay for, confined to one guarded command, and only proven claims count.</p></div>
+<div><h3>Safe by default</h3><p>Attacks only go to this machine unless you name a test host, only read unless you say otherwise, and keep login tokens out of command lines and reports.</p></div>
 </div>
 </section>
 

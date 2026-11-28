@@ -818,6 +818,7 @@ pub fn triage(cases: &[Case]) -> Triage {
                     layer: "api",
                     severity,
                     fingerprint: tools::fingerprint(&[&rule, &case.name, &code]),
+                    status: None,
                     fix: fix.map(str::to_string),
                     references: refs.iter().map(|r| r.to_string()).collect(),
                     rule,

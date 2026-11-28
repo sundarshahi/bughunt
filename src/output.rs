@@ -23,8 +23,10 @@ fn pretty(v: &Value) -> String {
 
 fn label(s: Severity) -> &'static str {
     match s {
+        Severity::Critical => "CRIT",
         Severity::High => "HIGH",
         Severity::Medium => "MED",
+        Severity::Low => "LOW",
     }
 }
 
@@ -33,20 +35,43 @@ fn short(rule: &str) -> &str {
     rule.rsplit('.').next().unwrap_or(rule)
 }
 
-fn counts(r: &Report) -> (usize, usize) {
-    let high = r.findings.iter().filter(|f| f.severity == Severity::High).count();
-    (high, r.findings.len() - high)
+/// "1 critical, 2 high": only the levels that have findings.
+fn tally(r: &Report) -> String {
+    let parts: Vec<String> = Severity::ALL
+        .iter()
+        .map(|&s| (s, r.count(s)))
+        .filter(|(_, n)| *n > 0)
+        .map(|(s, n)| format!("{n} {}", s.word()))
+        .collect();
+    parts.join(", ")
 }
 
 /// One sentence that says how the run went. "Did not run" is never worded as "clean".
 fn verdict(r: &Report) -> String {
-    let (high, medium) = counts(r);
     let partial = if r.incomplete() { " Part of this did not run." } else { "" };
     match r.findings.len() {
         0 if r.incomplete() => "No findings, but part of this did not run. That is not a clean result.".into(),
         0 => "No findings.".into(),
-        1 => format!("1 finding: {high} high, {medium} medium.{partial}"),
-        n => format!("{n} findings: {high} high, {medium} medium.{partial}"),
+        1 => format!("1 finding: {}.{partial}", tally(r)),
+        n => format!("{n} findings: {}.{partial}", tally(r)),
+    }
+}
+
+/// The overall risk, from the worst finding, in words a reader who is not technical can act on.
+fn risk(r: &Report) -> &'static str {
+    match r.worst() {
+        Some(Severity::Critical) => {
+            "Critical: fix before anything else. At least one finding can be used from outside with serious harm."
+        }
+        Some(Severity::High) => {
+            "High: fix in the next release. At least one finding is a real weakness an attacker could use."
+        }
+        Some(Severity::Medium) => {
+            "Medium: plan the fixes. Nothing found is directly exploitable on its own, but weaknesses add up."
+        }
+        Some(Severity::Low) => "Low: tidy up when convenient.",
+        None if r.incomplete() => "Unknown: part of the work did not run, so nothing can be said about it.",
+        None => "No known risk from what was tested. Untested parts are listed under coverage.",
     }
 }
 
@@ -149,10 +174,14 @@ fn sarif(r: &Report) -> Value {
             }
             let mut result = json!({
                 "ruleId": f.rule,
-                "level": if f.severity == Severity::High { "error" } else { "warning" },
+                "level": match f.severity {
+                    Severity::Critical | Severity::High => "error",
+                    Severity::Medium => "warning",
+                    Severity::Low => "note",
+                },
+                "properties": {"layer": f.layer, "severity": f.severity.word(), "status": f.status},
                 "message": {"text": message},
                 "partialFingerprints": {"bughunt/v1": f.fingerprint},
-                "properties": {"layer": f.layer},
             });
             if let (Some(path), Some(line)) = (&f.path, f.line) {
                 result["locations"] = json!([{"physicalLocation": {
@@ -230,27 +259,67 @@ fn md_block(lines: &[String]) -> String {
     format!("{fence}text\n{body}\n{fence}\n")
 }
 
+/// Findings most serious first; within a level, in the order the layers reported them.
+fn ranked(r: &Report) -> Vec<&Finding> {
+    let mut all: Vec<&Finding> = r.findings.iter().collect();
+    all.sort_by_key(|f| f.severity);
+    all
+}
+
+fn retest_line(r: &Report) -> Option<String> {
+    let earlier = r.compared_with.as_ref()?;
+    let new = r.findings.iter().filter(|f| f.status == Some("new")).count();
+    let open = r.findings.len() - new;
+    Some(format!("Compared with {earlier}: {new} new, {open} still open, {} fixed.", r.fixed.len()))
+}
+
 fn markdown(r: &Report) -> String {
-    let mut o = format!("# bughunt report: {}\n\n", md(&r.target));
+    let all = ranked(r);
+    let mut o = format!("# Security report: {}\n\n", md(&r.target));
     o.push_str(&format!("{} · bughunt {} · {}\n\n", r.generated, r.version, md_code(r.command)));
+
+    o.push_str("## Summary\n\n");
     o.push_str(&format!("**{}**\n\n", verdict(r)));
-    if let Some(line) = left_out(r) {
-        o.push_str(&format!("{line}\n\n"));
+    o.push_str(&format!("**Overall risk.** {}\n\n", md(risk(r))));
+    if let Some(line) = retest_line(r) {
+        o.push_str(&format!("**Retest.** {}\n\n", md(&line)));
     }
-    o.push_str("## What ran\n\n");
-    for s in &r.sections {
-        o.push_str(&format!("### {}{}\n\n", md(&s.title), if s.ran { "" } else { " — did not run" }));
-        if !s.lines.is_empty() {
-            o.push_str(&md_block(&s.lines));
-            o.push('\n');
+    o.push_str("| Critical | High | Medium | Low |\n|---:|---:|---:|---:|\n");
+    let n: Vec<String> = Severity::ALL.iter().map(|&s| r.count(s).to_string()).collect();
+    o.push_str(&format!("| {} |\n\n", n.join(" | ")));
+    if !all.is_empty() {
+        o.push_str("Most serious:\n\n");
+        for (i, f) in all.iter().take(5).enumerate() {
+            o.push_str(&format!(
+                "{}. **{}** {} in {}\n",
+                i + 1,
+                f.severity.word(),
+                md(short(&f.rule)),
+                md_code(&f.subject)
+            ));
         }
+        o.push('\n');
     }
-    if !r.findings.is_empty() {
+
+    o.push_str("## Scope and method\n\n");
+    o.push_str(&format!("- **Target:** {}\n", md_code(&r.target)));
+    for s in &r.sections {
+        let state = if s.ran { "ran" } else { "**did not run**" };
+        let first = s.lines.first().map(|l| format!(": {}", md(&tools_cut(l)))).unwrap_or_default();
+        o.push_str(&format!("- **{}** {state}{first}\n", md(&s.title)));
+    }
+    if let Some(line) = left_out(r) {
+        o.push_str(&format!("- {line}\n"));
+    }
+    o.push('\n');
+
+    if !all.is_empty() {
         o.push_str("## Findings\n\n");
     }
-    for (i, f) in r.findings.iter().enumerate() {
+    for (i, f) in all.iter().enumerate() {
+        let status = f.status.map(|s| format!(" · {s}")).unwrap_or_default();
         o.push_str(&format!(
-            "### {}. {} · {} · {}\n\n",
+            "### {}. {} · {} · {}{status}\n\n",
             i + 1,
             label(f.severity),
             md(short(&f.rule)),
@@ -271,10 +340,36 @@ fn markdown(r: &Report) -> String {
                 f.references.iter().map(|x| if safe_link(x) { format!("<{x}>") } else { md(x) }).collect();
             o.push_str(&format!("**References:** {}\n\n", refs.join(", ")));
         }
-        o.push_str(&format!("Rule {} · fingerprint {}\n\n", md_code(&f.rule), md_code(&f.fingerprint)));
+        o.push_str(&format!(
+            "Layer {} · rule {} · fingerprint {}\n\n",
+            md(f.layer),
+            md_code(&f.rule),
+            md_code(&f.fingerprint)
+        ));
+    }
+
+    if !r.fixed.is_empty() {
+        o.push_str("## Fixed since the earlier report\n\n");
+        for f in &r.fixed {
+            o.push_str(&format!("- {} · {} · {}\n", label(f.severity), md(short(&f.rule)), md_code(&f.subject)));
+        }
+        o.push('\n');
+    }
+
+    o.push_str("## Coverage\n\n");
+    for s in &r.sections {
+        o.push_str(&format!("### {}{}\n\n", md(&s.title), if s.ran { "" } else { " — did not run" }));
+        if !s.lines.is_empty() {
+            o.push_str(&md_block(&s.lines));
+            o.push('\n');
+        }
     }
     o.push_str(&format!("Logs: {}\n", md_code(&r.logs)));
     o
+}
+
+fn tools_cut(line: &str) -> String {
+    cut(line, 160)
 }
 
 /// Only plain https links become links; anything else from a rule or a repo stays text.
@@ -304,11 +399,13 @@ const CSS: &str = "\
 --bg:oklch(99% .003 250);--bg-soft:oklch(97% .006 250);--bg-code:oklch(94% .009 250);--line:oklch(89% .012 250);\
 --text:oklch(16% .02 250);--text-2:oklch(44% .02 250);--accent:oklch(45% .09 195);\
 --high-bg:oklch(94% .04 25);--high-fg:oklch(40% .13 25);--med-bg:oklch(96% .04 85);--med-fg:oklch(40% .08 70);\
---ok-bg:oklch(96% .025 195);--ok-fg:oklch(36% .07 195);color-scheme:light dark}\
+--ok-bg:oklch(96% .025 195);--ok-fg:oklch(36% .07 195);--crit-bg:oklch(92% .06 15);--crit-fg:oklch(36% .16 15);\
+--low-bg:oklch(95% .01 250);--low-fg:oklch(40% .02 250);color-scheme:light dark}\
 @media (prefers-color-scheme:dark){:root{--bg:oklch(16% .02 250);--bg-soft:oklch(19% .02 250);--bg-code:oklch(23% .02 250);\
 --line:oklch(30% .02 250);--text:oklch(97% .006 250);--text-2:oklch(70% .015 250);--accent:oklch(78% .09 195);\
 --high-bg:oklch(28% .06 25);--high-fg:oklch(86% .08 25);--med-bg:oklch(28% .04 80);--med-fg:oklch(85% .08 85);\
---ok-bg:oklch(26% .04 195);--ok-fg:oklch(85% .08 195)}}\
+--ok-bg:oklch(26% .04 195);--ok-fg:oklch(85% .08 195);--crit-bg:oklch(30% .09 15);--crit-fg:oklch(88% .09 15);\
+--low-bg:oklch(24% .01 250);--low-fg:oklch(80% .02 250)}}\
 *{box-sizing:border-box}body{margin:0;background:var(--bg);color:var(--text);\
 font:400 var(--t-sm)/1.6 ui-sans-serif,system-ui,-apple-system,'Segoe UI',Roboto,sans-serif}\
 main{max-width:56rem;margin:0 auto;padding:var(--s7) var(--s5)}\
@@ -324,46 +421,100 @@ a{color:var(--accent)}.verdict{font-weight:600;padding:var(--s4) var(--s5);borde
 .finding{background:var(--bg-soft);border-radius:var(--radius);padding:var(--s5);margin-top:var(--s5)}\
 .finding h3{margin-top:0;font-size:var(--t-sm);display:flex;gap:var(--s3);align-items:baseline;flex-wrap:wrap}\
 .finding pre{background:var(--bg)}.sev{font-size:var(--t-xs);font-weight:700;padding:.1em .5em;border-radius:var(--radius-sm)}\
-.sev.high{background:var(--high-bg);color:var(--high-fg)}.sev.med{background:var(--med-bg);color:var(--med-fg)}";
+.sev.high{background:var(--high-bg);color:var(--high-fg)}.sev.med{background:var(--med-bg);color:var(--med-fg)}\
+.sev.crit,.verdict.crit{background:var(--crit-bg);color:var(--crit-fg)}.sev.low,.verdict.low{background:var(--low-bg);color:var(--low-fg)}\
+.tally{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:var(--s3);margin-top:var(--s5)}\
+.count{border-radius:var(--radius);padding:var(--s4);background:var(--bg-soft)}\
+.count span{display:block;font-size:var(--t-2xl);font-weight:700;line-height:1.1}.count small{color:var(--text-2)}\
+.count.crit span{color:var(--crit-fg)}.count.high span{color:var(--high-fg)}.count.med span{color:var(--med-fg)}\
+ol.top{padding-left:var(--s5)}ol.top li{margin-top:var(--s2)}.status{font-size:var(--t-xs);color:var(--text-2);font-weight:400}\
+table{border-collapse:collapse;width:100%;font-size:var(--t-xs);margin-top:var(--s3)}\
+th,td{text-align:left;vertical-align:top;padding:var(--s3) var(--s4) var(--s3) 0;border-bottom:1px solid var(--line)}\
+th{font-weight:600;color:var(--text-2);width:30%}";
+
+fn sev_class(s: Severity) -> &'static str {
+    match s {
+        Severity::Critical => "crit",
+        Severity::High => "high",
+        Severity::Medium => "med",
+        Severity::Low => "low",
+    }
+}
 
 fn html(r: &Report) -> String {
-    let tone = match (r.findings.is_empty(), r.incomplete(), counts(r).0 > 0) {
-        (true, false, _) => "ok",
-        (true, true, _) | (false, _, false) => "med",
-        (false, _, true) => "high",
+    let all = ranked(r);
+    let tone = match r.worst() {
+        Some(s) => sev_class(s),
+        None if r.incomplete() => "med",
+        None => "ok",
     };
     let mut o = format!(
         "<!doctype html>\n<html lang=\"en\">\n<head>\n<meta charset=\"utf-8\">\n\
          <meta name=\"viewport\" content=\"width=device-width, initial-scale=1\">\n\
-         <title>bughunt report: {}</title>\n<style>{CSS}</style>\n</head>\n<body>\n<main>\n",
+         <title>Security report: {}</title>\n<style>{CSS}</style>\n</head>\n<body>\n<main>\n",
         esc(&r.target)
     );
     o.push_str(&format!(
-        "<h1>bughunt report</h1>\n<p class=\"meta\"><code>{}</code> · {} · bughunt {} · {}</p>\n",
+        "<h1>Security report</h1>\n<p class=\"meta\"><code>{}</code> · {} · bughunt {} · {}</p>\n",
         esc(&r.target),
         esc(&r.generated),
         esc(r.version),
         esc(r.command)
     ));
+
+    o.push_str("<h2>Summary</h2>\n");
     o.push_str(&format!("<p class=\"verdict {tone}\">{}</p>\n", esc(&verdict(r))));
-    if let Some(line) = left_out(r) {
-        o.push_str(&format!("<p class=\"small\">{}</p>\n", esc(&line)));
+    o.push_str(&format!("<p><strong>Overall risk.</strong> {}</p>\n", esc(risk(r))));
+    if let Some(line) = retest_line(r) {
+        o.push_str(&format!("<p><strong>Retest.</strong> {}</p>\n", esc(&line)));
     }
-    o.push_str("<h2>What ran</h2>\n");
-    for s in &r.sections {
-        o.push_str(&format!("<h3>{}{}</h3>\n", esc(&s.title), if s.ran { "" } else { " — did not run" }));
-        if !s.lines.is_empty() {
-            o.push_str(&format!("<pre>{}</pre>\n", esc(&s.lines.join("\n"))));
+    o.push_str("<div class=\"tally\">");
+    for s in Severity::ALL {
+        o.push_str(&format!(
+            "<div class=\"count {}\"><span>{}</span><small>{}</small></div>",
+            sev_class(s),
+            r.count(s),
+            s.word()
+        ));
+    }
+    o.push_str("</div>\n");
+    if !all.is_empty() {
+        o.push_str("<p class=\"small\">Most serious</p>\n<ol class=\"top\">\n");
+        for f in all.iter().take(5) {
+            o.push_str(&format!(
+                "<li><span class=\"sev {}\">{}</span> {} <code>{}</code></li>\n",
+                sev_class(f.severity),
+                label(f.severity),
+                esc(short(&f.rule)),
+                esc(&f.subject)
+            ));
         }
+        o.push_str("</ol>\n");
     }
-    if !r.findings.is_empty() {
+
+    o.push_str("<h2>Scope and method</h2>\n<table>\n<tbody>\n");
+    o.push_str(&format!("<tr><th>Target</th><td><code>{}</code></td></tr>\n", esc(&r.target)));
+    for s in &r.sections {
+        let state = if s.ran { "ran".to_string() } else { "<strong>did not run</strong>".to_string() };
+        let first = s.lines.first().map(|l| format!(": {}", esc(&tools_cut(l)))).unwrap_or_default();
+        o.push_str(&format!("<tr><th>{}</th><td>{state}{first}</td></tr>\n", esc(&s.title)));
+    }
+    if let Some(line) = left_out(r) {
+        o.push_str(&format!("<tr><th>Left out</th><td>{}</td></tr>\n", esc(&line)));
+    }
+    o.push_str("</tbody>\n</table>\n");
+
+    if !all.is_empty() {
         o.push_str("<h2>Findings</h2>\n");
     }
-    for f in &r.findings {
-        let sev = if f.severity == Severity::High { "high" } else { "med" };
+    for f in &all {
+        let status = f.status.map(|s| format!(" <span class=\"status\">{s}</span>")).unwrap_or_default();
         o.push_str(&format!(
-            "<article class=\"finding\">\n<h3><span class=\"sev {sev}\">{}</span> <span>{}</span> <code>{}</code></h3>\n",
-            label(f.severity), esc(short(&f.rule)), esc(&f.subject)
+            "<article class=\"finding\">\n<h3><span class=\"sev {}\">{}</span> <span>{}</span> <code>{}</code>{status}</h3>\n",
+            sev_class(f.severity),
+            label(f.severity),
+            esc(short(&f.rule)),
+            esc(&f.subject)
         ));
         if !f.message.is_empty() {
             o.push_str(&format!("<p>{}</p>\n", esc(&f.message)));
@@ -389,10 +540,33 @@ fn html(r: &Report) -> String {
             o.push_str(&format!("<p class=\"small\">References: {}</p>\n", refs.join(", ")));
         }
         o.push_str(&format!(
-            "<p class=\"small\">Rule <code>{}</code> · fingerprint <code>{}</code></p>\n</article>\n",
+            "<p class=\"small\">Layer {} · rule <code>{}</code> · fingerprint <code>{}</code></p>\n</article>\n",
+            esc(f.layer),
             esc(&f.rule),
             esc(&f.fingerprint)
         ));
+    }
+
+    if !r.fixed.is_empty() {
+        o.push_str("<h2>Fixed since the earlier report</h2>\n<ul>\n");
+        for f in &r.fixed {
+            o.push_str(&format!(
+                "<li><span class=\"sev {}\">{}</span> {} <code>{}</code></li>\n",
+                sev_class(f.severity),
+                label(f.severity),
+                esc(short(&f.rule)),
+                esc(&f.subject)
+            ));
+        }
+        o.push_str("</ul>\n");
+    }
+
+    o.push_str("<h2>Coverage</h2>\n");
+    for s in &r.sections {
+        o.push_str(&format!("<h3>{}{}</h3>\n", esc(&s.title), if s.ran { "" } else { " — did not run" }));
+        if !s.lines.is_empty() {
+            o.push_str(&format!("<pre>{}</pre>\n", esc(&s.lines.join("\n"))));
+        }
     }
     o.push_str(&format!("<p class=\"small\">Logs: <code>{}</code></p>\n</main>\n</body>\n</html>\n", esc(&r.logs)));
     o
@@ -415,6 +589,7 @@ mod tests {
             fix: None,
             references: Vec::new(),
             fingerprint: "00ff".into(),
+            status: None,
         }
     }
 
@@ -599,7 +774,7 @@ mod tests {
     fn the_written_reports_lead_with_the_result() {
         for format in [Format::Markdown, Format::Html] {
             let out = render(&report(), format);
-            assert!(out.contains("2 findings: 2 high, 0 medium."), "{out}");
+            assert!(out.contains("2 findings: 2 high."), "{out}");
             assert!(out.contains("Pass the value as a bound parameter."), "{out}");
             assert!(out.contains("CWE-89"), "{out}");
         }

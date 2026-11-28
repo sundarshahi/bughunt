@@ -9,21 +9,58 @@ struct Tool {
     hint: &'static str,
 }
 
-const TOOLS: [Tool; 14] = [
-    Tool { name: "git", version: &["--version"], hint: "needed to fetch the rules and to scan a branch with --ref" },
+const TOOLS: [Tool; 20] = [
+    Tool {
+        name: "git",
+        version: &["--version"],
+        hint: "needed to fetch rules and templates, and to scan a branch with --ref",
+    },
     Tool {
         name: "opengrep",
         version: &["--version"],
         hint: "scan: curl -fsSL https://raw.githubusercontent.com/opengrep/opengrep/main/install.sh | bash",
     },
-    Tool { name: "uvx", version: &["--version"], hint: "api: install uv (it runs Schemathesis without installing it)" },
+    Tool {
+        name: "osv-scanner",
+        version: &["--version"],
+        hint: "deps: go install github.com/google/osv-scanner/v2/cmd/osv-scanner@latest",
+    },
+    Tool {
+        name: "gitleaks",
+        version: &["version"],
+        hint: "secrets: go install github.com/zricethezav/gitleaks/v8@latest, or brew install gitleaks",
+    },
+    Tool {
+        name: "trivy",
+        version: &["--version"],
+        hint: "infra: see trivy.dev for your system, or brew install trivy",
+    },
+    Tool {
+        name: "uvx",
+        version: &["--version"],
+        hint: "api and infra (CI workflows): install uv; it runs Schemathesis and zizmor without installing them",
+    },
+    Tool {
+        name: "katana",
+        version: &["-version"],
+        hint: "web: go install github.com/projectdiscovery/katana/cmd/katana@latest",
+    },
+    Tool {
+        name: "nuclei",
+        version: &["-version"],
+        hint: "web: go install github.com/projectdiscovery/nuclei/v3/cmd/nuclei@latest",
+    },
     Tool {
         name: "cargo-fuzz",
         version: &["fuzz", "--version"],
         hint: "fuzz, Rust: cargo install cargo-fuzz, and rustup toolchain install nightly",
     },
     Tool { name: "go", version: &["version"], hint: "fuzz, Go: install Go; fuzzing is built in" },
-    Tool { name: "python3", version: &["--version"], hint: "fuzz, Python: install Python 3, then pip install atheris" },
+    Tool {
+        name: "python3",
+        version: &["--version"],
+        hint: "fuzz, Python: install Python 3, then pip install atheris; also runs the lab",
+    },
     Tool {
         name: "node",
         version: &["--version"],
@@ -52,6 +89,11 @@ const TOOLS: [Tool; 14] = [
         hint: "fuzz, PHP: put php-fuzzer on PATH, or point BUGHUNT_PHP_FUZZER at php-fuzzer.phar",
     },
     Tool { name: "afl-fuzz", version: &["-h"], hint: "fuzz, AFL++ (through your own command): install afl++" },
+    Tool {
+        name: "claude",
+        version: &["--version"],
+        hint: "ai: any one of claude, codex, gemini or copilot, signed in",
+    },
 ];
 
 pub fn run() {

@@ -2,6 +2,11 @@
 <urlset xmlns="http://www.sitemaps.org/schemas/sitemap/0.9">
   <url><loc>https://sundarshahi.github.io/bughunt/</loc></url>
   <url><loc>https://sundarshahi.github.io/bughunt/install.html</loc></url>
+  <url><loc>https://sundarshahi.github.io/bughunt/layers.html</loc></url>
+  <url><loc>https://sundarshahi.github.io/bughunt/deps.html</loc></url>
+  <url><loc>https://sundarshahi.github.io/bughunt/web.html</loc></url>
+  <url><loc>https://sundarshahi.github.io/bughunt/ai.html</loc></url>
+  <url><loc>https://sundarshahi.github.io/bughunt/lab.html</loc></url>
   <url><loc>https://sundarshahi.github.io/bughunt/scan.html</loc></url>
   <url><loc>https://sundarshahi.github.io/bughunt/api.html</loc></url>
   <url><loc>https://sundarshahi.github.io/bughunt/fuzz.html</loc></url>

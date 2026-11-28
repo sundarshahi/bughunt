@@ -73,6 +73,35 @@ jobs:
       - uses: astral-sh/setup-uv@v7
       - run: BUGHUNT=target/release/bughunt sh tests/e2e-api.sh
 
+  # The pentest lab on Linux with every engine: every planted hole must be found.
+  lab:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-go@v7
+        with:
+          go-version: stable
+          cache: false
+      - uses: astral-sh/setup-uv@v7
+      - run: cargo build --release --locked
+      - name: Engines
+        env:
+          CGO_ENABLED: "0"
+        run: |
+          curl -fsSL https://raw.githubusercontent.com/opengrep/opengrep/main/install.sh | bash
+          echo "$HOME/.opengrep/cli/latest" >> "$GITHUB_PATH"
+          go install github.com/google/osv-scanner/v2/cmd/osv-scanner@v2.7.1
+          go install github.com/zricethezav/gitleaks/v8@v8.30.1
+          go install github.com/aquasecurity/trivy/cmd/trivy@v0.76.2
+          go install github.com/projectdiscovery/katana/cmd/katana@v1.8.0
+          go install github.com/projectdiscovery/nuclei/v3/cmd/nuclei@v3.11.1
+          echo "$(go env GOPATH)/bin" >> "$GITHUB_PATH"
+          python3 -m venv "$RUNNER_TEMP/venv" && "$RUNNER_TEMP/venv/bin/pip" install atheris
+          echo "BUGHUNT_PYTHON=$RUNNER_TEMP/venv/bin/python" >> "$GITHUB_ENV"
+      - name: Every planted hole found
+        run: target/release/bughunt lab --format markdown | tee lab.md && grep -qE "([0-9]+) of \1 planted holes found" lab.md
+
   # Each language's runner against its real fuzzer: the example's sound target must come out
   # clean and its planted bug must be found.
   runners:
