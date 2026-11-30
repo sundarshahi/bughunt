@@ -1,0 +1,1 @@
+{"results":[{"check_id":"cache.opengrep-rules.ruby.lang.security.weak-hash","path":"/work/shop/app/a.rb","start":{"line":3},"extra":{"message":"m","severity":"WARNING","lines":"x","metadata":{"confidence":"LOW","likelihood":"LOW","impact":"LOW"}}}],"paths":{"scanned":["a"]}}
