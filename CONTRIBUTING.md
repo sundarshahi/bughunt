@@ -74,8 +74,9 @@ nothing.
    Watch it fail.
 2. Change the rule list.
 3. Remember the direction of safety: **when unsure, show it.** A false alarm costs a minute of
-   reading; a hidden finding can cost a breach. Leave a rule out by default only when it is about
-   style or housekeeping, never because it is often wrong about security.
+   reading; a hidden finding can cost a breach. Leave a rule out by default only when it is not
+   about security, or when its own likelihood and impact rate it low; never because it is often
+   wrong about security.
 4. Everything left out must stay counted in the report (`left out: …`).
 
 ## Adding a fuzz runner for a language

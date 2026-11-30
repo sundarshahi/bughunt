@@ -17,9 +17,9 @@ done
 cat > "$out" <<EOF
 {"results":[
  {"check_id":"x.opengrep-rules.ruby.rails.security.sql-injection","path":"$last/app/order.rb","start":{"line":2},
-  "extra":{"message":"Built from user input","severity":"ERROR","lines":""}},
+  "extra":{"message":"Built from user input","severity":"ERROR","lines":"","metadata":{"confidence":"HIGH","likelihood":"HIGH","impact":"HIGH"}}},
  {"check_id":"x.opengrep-rules.javascript.lang.security.eval","path":"$last/scripts/build.js","start":{"line":1},
-  "extra":{"message":"eval","severity":"ERROR","lines":"eval(x)"}}
+  "extra":{"message":"eval","severity":"ERROR","lines":"eval(x)","metadata":{"likelihood":"LOW","impact":"HIGH"}}}
 ],"errors":[],"paths":{"scanned":["$last/app/order.rb","$last/scripts/build.js"]}}
 EOF
 "#;
@@ -133,11 +133,9 @@ fn scan_lists_what_is_worth_reading_and_exits_1() {
     let o = s.bughunt(&["scan", "repo"]);
     let text = out(&o);
     assert_eq!(code(&o), 1, "{text}{}", err(&o));
-    assert!(text.contains("2 raw flags in 2 files; 1 worth reading (1 from high-confidence rules)"), "{text}");
-    assert!(
-        text.contains("left out: 0 style or housekeeping, 0 from broad rules (--broad), 1 in files that are not shipped, 0 already reviewed"),
-        "{text}"
-    );
+    assert!(text.contains("2 raw flags in 2 files; 1 worth reading (1 rated high: likely to be exploitable"), "{text}");
+    assert!(text.contains("left out: 0 rated low") && text.contains("1 in files that are not shipped"), "{text}");
+    assert!(text.contains("Only one layer ran (Read the code). It is not a full check"), "{text}");
     // The scanner gave no code line, so it was read from the file.
     assert!(text.contains("HIGH sql-injection"), "{text}");
     assert!(text.contains("app/order.rb:2  | Order.where(\"id = #{params[:id]}\")"), "{text}");
@@ -369,6 +367,12 @@ fn audit_runs_every_layer_into_one_report_and_says_what_did_not_run() {
     }
     assert!(text.contains("== Read the code ==\ndid not run: opengrep is not installed"), "{text}");
     assert!(text.contains("== Fuzz: your own commands (bughunt.toml) ==\nclean   ok"), "{text}");
+    // Said again beside the result, so a short look cannot take it for a full check.
+    assert!(
+        text.contains("Not a full check: 4 layers did not run: Read the code (opengrep is not installed)"),
+        "{text}"
+    );
+    assert!(text.contains("The running app was not attacked"), "{text}");
     assert!(err(&o).contains("part of this did not run"), "{}", err(&o));
 
     s.tool("opengrep", FAKE_OPENGREP);

@@ -1,5 +1,24 @@
 # Changelog
 
+## Unreleased
+
+### Fewer false alarms from reading the code
+
+- A flag's severity now comes from how likely the rule says it is to be exploitable and how much
+  harm it would do (the OWASP risk matrix), not from the rule's own "error" label, and is high only
+  when the rule's author is confident it is rarely wrong. An md5 used for a cache key was rated high
+  before. On three of our own repos: 774 flags to 335, and 151 "high" to 8.
+- Flags rated low are left out of the short list and counted (`--broad` shows them). Nothing with
+  high impact is rated low: the lab's planted SQL injection and `eval` are still reported.
+- Rules that are not about security (a Dockerfile with two `ENTRYPOINT` lines in different build
+  stages) are left out like style rules.
+
+### Reports say what they did not cover
+
+- A single layer (`bughunt scan`) says it is not a full check and names `bughunt audit`.
+- `audit` lists every layer that did not run, with its reason, beside the result, and says when the
+  running app was not attacked.
+
 ## 0.4.0 — 2026-11-28
 
 ### New layers

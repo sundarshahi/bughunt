@@ -132,6 +132,38 @@ pub struct Triage {
     pub noise: usize,
     pub broad: usize,
     pub not_shipped: usize,
+    /// Rated low: unlikely to be exploitable, or little harm if it were.
+    pub low: usize,
+}
+
+/// How serious a flag is, from what the rule itself says about it: how likely it is to be
+/// exploitable and how much harm it would do (the OWASP risk matrix), and high only when its author
+/// is confident it is rarely wrong. None: not a security rule.
+///
+/// A rule's own "error" or "warning" says little: an md5 used for a cache key and SQL built from a
+/// request are both errors to some rule. A taint trace says little too: every taint rule's flag has
+/// one, and the rule's likelihood already counts it.
+pub fn rate(rule: &str, severity: &str, metadata: &serde_json::Value) -> Option<Severity> {
+    let level = |key: &str| {
+        let v = &metadata[key];
+        let word = v.as_str().or_else(|| v.get(0).and_then(|x| x.as_str())).unwrap_or("");
+        match word.to_ascii_uppercase().as_str() {
+            "HIGH" => Some(3),
+            "MEDIUM" => Some(2),
+            "LOW" => Some(1),
+            _ => None,
+        }
+    };
+    match (level("likelihood"), level("impact")) {
+        (Some(l), Some(i)) => Some(match (i, l) {
+            (3, 2..) | (2, 3) if level("confidence") == Some(3) => Severity::High,
+            (3, _) | (2, 2..) | (1, 3) => Severity::Medium,
+            _ => Severity::Low,
+        }),
+        // An older rule that does not say: only security rules count, and only errors are medium.
+        _ if rule.contains(".security.") => Some(if severity == "ERROR" { Severity::Medium } else { Severity::Low }),
+        _ => None,
+    }
 }
 
 #[derive(Serialize, Deserialize)]
@@ -214,6 +246,7 @@ pub fn run(a: &Args, ctx: &Ctx) -> Result<Report> {
     report.suppressed.noise = t.noise;
     report.suppressed.broad = t.broad;
     report.suppressed.not_shipped = t.not_shipped;
+    report.suppressed.low = t.low;
 
     if let Some(path) = &baseline_path {
         if a.update_baseline {
@@ -231,7 +264,7 @@ pub fn run(a: &Args, ctx: &Ctx) -> Result<Report> {
 
     let high = t.findings.iter().filter(|f| f.severity == Severity::High).count();
     report.say(format!(
-        "{} raw flags in {} files; {} worth reading ({high} from high-confidence rules)",
+        "{} raw flags in {} files; {} worth reading ({high} rated high: likely to be exploitable, and harmful)",
         t.raw,
         files,
         t.findings.len()
@@ -239,8 +272,9 @@ pub fn run(a: &Args, ctx: &Ctx) -> Result<Report> {
     if !a.all {
         let s = &report.suppressed;
         report.say(format!(
-            "left out: {} style or housekeeping, {} from broad rules (--broad), {} in files that are not shipped, {} already reviewed",
-            s.noise, s.broad, s.not_shipped, s.baseline
+            "left out: {} rated low (unlikely to be exploitable, or little harm; --broad shows them), {} from broad rules \
+             (--broad), {} not security (style, correctness), {} in files that are not shipped, {} already reviewed",
+            s.low, s.broad, s.noise, s.not_shipped, s.baseline
         ));
     }
     if unread > 0 {
@@ -436,12 +470,24 @@ pub fn triage(raw: Raw, root: &Path, rules: &Path, f: &Filters, show: Show) -> T
             t.not_shipped += 1;
             continue;
         }
+        let severity = match rate(&rule, &r.extra.severity, &r.extra.metadata) {
+            None if show != Show::All => {
+                t.noise += 1;
+                continue;
+            }
+            None => Severity::Low,
+            Some(Severity::Low) if show == Show::Shortlist => {
+                t.low += 1;
+                continue;
+            }
+            Some(s) => s,
+        };
         let code = code_line(r, root);
         // A secret found by reading the code is never shown, and never part of an identity.
         let code = if about_secrets(&rule) { mask(&code) } else { code };
         t.findings.push(Finding {
             layer: "scan",
-            severity: if r.extra.severity == "ERROR" { Severity::High } else { Severity::Medium },
+            severity,
             // ponytail: two identical lines in one file share a fingerprint, so reviewing one
             // reviews both. Count them in the baseline if that ever hides a real one.
             fingerprint: tools::fingerprint(&[&rule, &rel, &code]),
@@ -481,6 +527,12 @@ mod tests {
         })
     }
 
+    /// The flag with what its rule says about likelihood and impact.
+    fn rated(mut flag: serde_json::Value, likelihood: &str, impact: &str) -> serde_json::Value {
+        flag["extra"]["metadata"] = json!({"confidence": "HIGH", "likelihood": likelihood, "impact": impact});
+        flag
+    }
+
     fn run(results: Vec<serde_json::Value>, cfg: &config::Scan, all: bool) -> Triage {
         let raw: Raw = serde_json::from_value(json!({"results": results, "paths": {"scanned": ["a", "b"]}})).unwrap();
         triage(
@@ -493,12 +545,15 @@ mod tests {
     }
 
     fn sample() -> Vec<serde_json::Value> {
+        let sql = flag("ruby.rails.security.sql-injection", "app/models/order.rb", 12, "  Order.where(x)  ", "ERROR");
         vec![
-            flag("ruby.rails.security.sql-injection", "app/models/order.rb", 12, "  Order.where(x)  ", "ERROR"),
-            flag("ruby.rails.security.sql-injection", "app/models/order.rb", 12, "  Order.where(x)  ", "ERROR"),
+            rated(sql.clone(), "MEDIUM", "HIGH"),
+            rated(sql, "MEDIUM", "HIGH"),
             flag("javascript.react.i18n.missing-label", "src/App.tsx", 3, "<b>Hi</b>", "WARNING"),
             flag("javascript.lang.security.eval", "scripts/build.js", 9, "eval(x)", "ERROR"),
-            flag("javascript.lang.security.eval", "src/run.js", 4, "eval(input)", "WARNING"),
+            rated(flag("javascript.lang.security.eval", "src/run.js", 4, "eval(input)", "WARNING"), "LOW", "HIGH"),
+            rated(flag("php.lang.security.weak-crypto", "app/Cache.php", 7, "md5($key)", "WARNING"), "LOW", "MEDIUM"),
+            flag("dockerfile.correctness.multiple-entrypoint-instructions", "Dockerfile", 30, "ENTRYPOINT x", "ERROR"),
         ]
     }
 
@@ -507,7 +562,7 @@ mod tests {
         let t = run(sample(), &config::Scan::default(), false);
         let got: Vec<_> = t.findings.iter().map(|f| (f.subject.as_str(), f.severity)).collect();
         assert_eq!(got, [("app/models/order.rb:12", Severity::High), ("src/run.js:4", Severity::Medium)]);
-        assert_eq!((t.raw, t.noise, t.not_shipped), (5, 1, 1));
+        assert_eq!((t.raw, t.noise, t.not_shipped, t.low), (7, 2, 1, 1));
         assert_eq!(t.findings[0].rule, "ruby.rails.security.sql-injection");
         assert_eq!(t.findings[0].evidence, ["Order.where(x)"]);
     }
@@ -515,7 +570,7 @@ mod tests {
     #[test]
     fn all_shows_everything_once() {
         let t = run(sample(), &config::Scan::default(), true);
-        assert_eq!(t.findings.len(), 4);
+        assert_eq!(t.findings.len(), 6);
         assert_eq!((t.noise, t.not_shipped), (0, 0));
     }
 
@@ -528,7 +583,7 @@ mod tests {
         };
         let t = run(sample(), &cfg, false);
         assert!(t.findings.is_empty());
-        assert_eq!((t.noise, t.not_shipped), (2, 2));
+        assert_eq!((t.noise, t.not_shipped, t.low), (3, 2, 1));
     }
 
     #[test]
@@ -574,6 +629,31 @@ mod tests {
     }
 
     #[test]
+    fn severity_comes_from_how_likely_how_harmful_and_how_often_the_rule_is_right() {
+        let m = |c: &str, l: &str, i: &str| json!({"confidence": c, "likelihood": l, "impact": i});
+        let rated = |rule: &str, sev: &str, meta: serde_json::Value| rate(rule, sev, &meta);
+        // What made a Laravel app's short list all noise: hashes for cache keys, deleting the app's own
+        // temp files, cookie settings; and a Docker rule that is not about security at all.
+        assert_eq!(rated("php.lang.security.weak-crypto", "ERROR", m("MEDIUM", "LOW", "MEDIUM")), Some(Severity::Low));
+        assert_eq!(rated("php.lang.security.unlink-use", "WARNING", m("LOW", "LOW", "MEDIUM")), Some(Severity::Low));
+        let cookie = rated("php.laravel.security.laravel-cookie-secure-set", "ERROR", m("LOW", "LOW", "LOW"));
+        assert_eq!(cookie, Some(Severity::Low));
+        assert_eq!(rated("dockerfile.correctness.multiple-entrypoint-instructions", "ERROR", json!({})), None);
+        // Our two Rails backends: 158 flags of this rule, every one scoped by hand. Harmful if real,
+        // but its author is only moderately sure, so it is not called high.
+        let unscoped =
+            rated("ruby.rails.security.brakeman.check-unscoped-find", "WARNING", m("MEDIUM", "MEDIUM", "HIGH"));
+        assert_eq!(unscoped, Some(Severity::Medium));
+        // The lab's planted SQL injection and eval: unlikely by rule, but harmful, so kept.
+        let sql = rated("python.lang.security.audit.formatted-sql-query", "WARNING", m("LOW", "LOW", "HIGH"));
+        assert_eq!(sql, Some(Severity::Medium));
+        let shell = rated("yaml.github-actions.security.run-shell-injection", "ERROR", m("HIGH", "HIGH", "HIGH"));
+        assert_eq!(shell, Some(Severity::High));
+        assert_eq!(rated("x.security.old-rule", "ERROR", json!({})), Some(Severity::Medium));
+        assert_eq!(rated("x.security.old-rule", "WARNING", json!({})), Some(Severity::Low));
+    }
+
+    #[test]
     fn a_secret_found_by_reading_the_code_is_never_shown() {
         let secret = "Qm7vT2xR9pLk4WzN8cYb3HsJ6dFg1AeU";
         let t = run(
@@ -592,7 +672,7 @@ mod tests {
                     &format!("key: {secret}xyz"),
                     "ERROR",
                 ),
-                flag("python.lang.security.eval", "run.py", 1, "eval(\"1+1\")", "WARNING"),
+                rated(flag("python.lang.security.eval", "run.py", 1, "eval(\"1+1\")", "WARNING"), "LOW", "HIGH"),
             ],
             &config::Scan::default(),
             false,
