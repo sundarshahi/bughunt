@@ -47,7 +47,10 @@ Each of these exists because an earlier version got it wrong and reported a clea
 
 A list nobody reads finds nothing. `scan` leaves out, by default:
 
-- **style and housekeeping rules** (translation strings, formatting, tidiness);
+- **rules that are not about security** (style, translation strings, correctness);
+- **flags rated low**: rated from the rule's own likelihood and impact (the OWASP risk matrix),
+  never from its "error" or "warning" label; high only when the rule's author is confident it is
+  rarely wrong. Nothing with high impact is ever rated low;
 - **broad security rules**, which flag every use of a common construct (any file path built from
   a variable, any link opened in a new tab). They are security rules, and are called that, but on
   a real codebase they bury the list. `--broad` shows them;

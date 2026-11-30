@@ -80,6 +80,8 @@ pub struct Suppressed {
     pub broad: usize,
     pub not_shipped: usize,
     pub baseline: usize,
+    /// Security flags rated low: unlikely to be exploitable, or little harm if they were.
+    pub low: usize,
 }
 
 /// What one layer did, in plain lines: what ran and how much of the target it really reached.
@@ -164,6 +166,7 @@ impl Report {
         self.suppressed.broad += other.suppressed.broad;
         self.suppressed.not_shipped += other.suppressed.not_shipped;
         self.suppressed.baseline += other.suppressed.baseline;
+        self.suppressed.low += other.suppressed.low;
     }
 
     /// Marks each finding new or still open against an earlier JSON report, and lists what that

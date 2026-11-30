@@ -26,8 +26,8 @@
 <pre><code>bughunt scan ~/code/shop                      # the files as they are now
 bughunt scan ~/code/shop --ref origin/main    # a clean export of one branch</code></pre>
 <h2>What a report looks like</h2>
-<pre><code>4,210 raw flags in 1,930 files; 12 worth reading (3 from high-confidence rules)
-left out: 2,140 style or housekeeping, 1,762 from broad rules (--broad), 296 in files that are not shipped, 0 already reviewed
+<pre><code>4,210 raw flags in 1,930 files; 12 worth reading (3 rated high: likely to be exploitable, and harmful)
+left out: 410 rated low (unlikely to be exploitable, or little harm; --broad shows them), 1,762 from broad rules (--broad), 1,730 not security (style, correctness), 296 in files that are not shipped, 0 already reviewed
 A flag is a candidate, not a bug: read the code behind each line.
 
   HIGH    3  sql-injection
@@ -36,15 +36,25 @@ A flag is a candidate, not a bug: read the code behind each line.
 HIGH sql-injection        app/models/order.rb:41  | Order.where(&quot;id = #{params[:id]}&quot;)
 MED  open-redirect        app/controllers/sessions_controller.rb:18  | redirect_to params[:next]</code></pre>
 <p>Each line is a rule, a place and the code. <strong>A flag is a candidate, not a bug.</strong> Open the file and read around it before you call it one.</p>
+<h2>How serious a flag is</h2>
+<p>Every rule says how likely its finding is to be exploitable and how much harm it would do. bughunt rates each flag from those two, as the OWASP risk matrix does, not from the rule's own "error" or "warning": an md5 used for a cache key and SQL built from a request are both errors to some rule. A flag is rated high only when the rule's author is also confident it is rarely wrong; otherwise the highest it gets is medium.</p>
+<div class="table-scroll"><table><thead><tr><th>Harm</th><th>Likely</th><th>Possible</th><th>Unlikely</th></tr></thead><tbody>
+<tr><td>High</td><td>high</td><td>high</td><td>medium</td></tr>
+<tr><td>Medium</td><td>high</td><td>medium</td><td>low</td></tr>
+<tr><td>Low</td><td>medium</td><td>low</td><td>low</td></tr>
+</tbody></table></div>
+<p>A flag rated low is left out of the short list and counted; <code>--broad</code> shows it. Nothing that would do serious harm is ever rated low.</p>
 <h2>What is left out, and why</h2>
 <ul>
-<li><strong>Style and housekeeping rules</strong>: translation strings, formatting, tidiness. Real, but not what a bug hunt is for.</li>
+<li><strong>Rules that are not about security</strong>: style, translation strings, correctness (two ENTRYPOINT lines in a Dockerfile). Real, but not what a bug hunt is for.</li>
+<li><strong>Flags rated low</strong>: unlikely to be exploitable, or little harm if they were.</li>
 <li><strong>Broad security rules</strong>, which flag every use of a common construct: any file path built from a variable, any link opened in a new tab. They are security rules, and are counted as such, but on a real codebase they bury the list. <code>--broad</code> shows them.</li>
 <li><strong>Files that are not shipped</strong>: build scripts, fixtures, docs, generated and minified output.</li>
 <li><strong>Tests and dependencies</strong>, which the scanner is told not to read.</li>
 </ul>
 <p>Everything left out is counted on the second line of the report, one number per reason. To see all of it:</p>
 <pre><code>bughunt scan . --all</code></pre>
+<p>A scan reads the code only. The report says so, and names the command for a full check: <code>bughunt audit</code>, which also checks packages, secrets, infrastructure and fuzz targets, and the running app when given its address.</p>
 <p>If the scanner could only partly read some files or rules, the report says how many and where they are listed. Silence is never used to mean "clean".</p>
 <h2>The repo does not get a say</h2>
 <p>You may be reading code you did not write. A comment such as <code>nosemgrep</code> on a line does not switch a finding off, the repo's own ignore file is not used, and <code>bughunt scan</code> runs nothing from the repo. A repo's <a href="settings.html">settings file</a> can leave findings out, but each one is counted.</p>

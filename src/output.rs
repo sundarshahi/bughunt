@@ -83,12 +83,51 @@ pub fn risk_of(worst: Option<Severity>, incomplete: bool) -> &'static str {
     }
 }
 
+/// What the run did not cover, said beside the result: one layer is not a full check, and a
+/// layer that could not run is named with its reason.
+pub fn coverage(r: &Report) -> Option<String> {
+    match r.command {
+        "audit" => {
+            let mut parts = Vec::new();
+            let missed: Vec<String> = r
+                .sections
+                .iter()
+                .filter(|s| !s.ran)
+                .map(|s| {
+                    let why = s.lines.first().map(String::as_str).unwrap_or("no reason given");
+                    format!("{} ({})", s.title, why.trim_end_matches(" (run: bughunt doctor)"))
+                })
+                .collect();
+            if !missed.is_empty() {
+                parts.push(format!(
+                    "Not a full check: {} did not run: {}. `bughunt doctor` lists what to install.",
+                    if missed.len() == 1 { "1 layer".to_string() } else { format!("{} layers", missed.len()) },
+                    missed.join("; ")
+                ));
+            }
+            if !r.sections.iter().any(|s| s.layer == "api" || s.layer == "web") {
+                parts.push("The running app was not attacked: add --url for its API and --web for its pages.".into());
+            }
+            (!parts.is_empty()).then(|| parts.join(" "))
+        }
+        "lab" | "ai" => None,
+        _ => {
+            let what = r.sections.first().map(|s| s.title.as_str()).unwrap_or(r.command);
+            Some(format!(
+                "Only one layer ran ({what}). It is not a full check: `bughunt audit <repo>` runs every layer that can \
+                 run, and `bughunt doctor` lists what the rest need."
+            ))
+        }
+    }
+}
+
 fn left_out(r: &Report) -> Option<String> {
     let s = &r.suppressed;
-    (s.noise + s.broad + s.not_shipped + s.baseline > 0).then(|| {
+    (s.noise + s.broad + s.not_shipped + s.baseline + s.low > 0).then(|| {
         format!(
-            "Left out: {} style or housekeeping, {} from broad rules, {} in files that are not shipped, {} already reviewed.",
-            s.noise, s.broad, s.not_shipped, s.baseline
+            "Left out: {} rated low (unlikely to be exploitable, or little harm), {} from broad rules, {} not security \
+             (style, correctness), {} in files that are not shipped, {} already reviewed.",
+            s.low, s.broad, s.noise, s.not_shipped, s.baseline
         )
     })
 }
@@ -144,6 +183,9 @@ fn text(r: &Report) -> String {
                 out.push_str(&format!("     fix: {}\n", cut(fix, 300)));
             }
         }
+    }
+    if let Some(note) = coverage(r) {
+        out.push_str(&format!("\n{}\n", printable(&note)));
     }
     out.push_str(&format!("logs: {}\n", r.logs));
     out
@@ -289,6 +331,9 @@ fn markdown(r: &Report) -> String {
     o.push_str("## Summary\n\n");
     o.push_str(&format!("**{}**\n\n", verdict(r)));
     o.push_str(&format!("**Overall risk.** {}\n\n", md(risk(r))));
+    if let Some(note) = coverage(r) {
+        o.push_str(&format!("**Coverage.** {}\n\n", md(&note)));
+    }
     if let Some(line) = retest_line(r) {
         o.push_str(&format!("**Retest.** {}\n\n", md(&line)));
     }
@@ -473,6 +518,9 @@ fn html(r: &Report) -> String {
     o.push_str("<h2>Summary</h2>\n");
     o.push_str(&format!("<p class=\"verdict {tone}\">{}</p>\n", esc(&verdict(r))));
     o.push_str(&format!("<p><strong>Overall risk.</strong> {}</p>\n", esc(risk(r))));
+    if let Some(note) = coverage(r) {
+        o.push_str(&format!("<p><strong>Coverage.</strong> {}</p>\n", esc(&note)));
+    }
     if let Some(line) = retest_line(r) {
         o.push_str(&format!("<p><strong>Retest.</strong> {}</p>\n", esc(&line)));
     }
@@ -736,7 +784,8 @@ mod tests {
         ));
         let t = render(&r, Format::Text);
         assert!(t.contains("a?0 raw flags in 9 files; 0 worth reading?.py:2  | eval(x) # ?[2K?[1A hidden"), "{t}");
-        assert!(!t.contains('\u{1b}') && t.lines().count() == 5, "{t}");
+        // Five lines of report, then the blank line and the note that one layer is not a full check.
+        assert!(!t.contains('\u{1b}') && t.lines().count() == 7, "{t}");
     }
 
     #[test]
