@@ -1,6 +1,6 @@
 [package]
 name = "bughunt"
-version = "0.4.0"
+version = "0.5.0"
 edition = "2021"
 rust-version = "1.88"
 description = "Find bugs in any product three ways: read the code, attack the running API, fuzz the parsers. One binary, text, JSON or SARIF."

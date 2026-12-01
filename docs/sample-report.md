@@ -1,6 +1,6 @@
 # Security assessment report: Demo shop (the bughunt lab)
 
-Prepared for: Demo Shop Ltd · Prepared by: Example Security · Tested: 2026-12-01 · Report date: 2026-12-01 · Version: 1.0 · Classification: Confidential · bughunt 0.4.0 (`report`)
+Prepared for: Demo Shop Ltd · Prepared by: Example Security · Tested: 2026-12-01 · Report date: 2026-12-01 · Version: 1.0 · Classification: Confidential · bughunt 0.5.0 (`report`)
 
 ## 1. Executive summary
 
@@ -39,6 +39,7 @@ Most serious:
 
 **Limits of this assessment**
 
+- The web scan was not signed in: pages and actions behind the login were not tested, nor was what one signed-in user can reach of another's.
 - 6 of the 29 findings come from reading the code and were not reproduced against a running application. A person must confirm each before it is treated as a vulnerability.
 - The testing was automated. It does not prove that no other weakness exists: flaws in business rules, and in who may do what, are the kind automated tests miss most.
 
@@ -1089,13 +1090,13 @@ Tested means the tests for the category ran, not that it has no weakness.
 
 | Category | Tested | By | Not run | Findings |
 |---|---|---|---|---:|
-| A01:2025 Broken Access Control | Partly tested | api attack, web scan, code scan | pentest agent | 3 |
+| A01:2025 Broken Access Control | Partly tested | api attack, web scan, code scan | pentest agent, ai code review | 3 |
 | A02:2025 Security Misconfiguration | Tested | configuration review, web scan, code scan | — | 5 |
 | A03:2025 Software Supply Chain Failures | Tested | package check, configuration review | — | 5 |
 | A04:2025 Cryptographic Failures | Tested | code scan | — | 0 |
 | A05:2025 Injection | Tested | code scan, web scan, api attack, fuzzing | — | 7 |
-| A06:2025 Insecure Design | Partly tested | code scan | pentest agent | 1 |
-| A07:2025 Authentication Failures | Tested | api attack, secret search, code scan | — | 3 |
+| A06:2025 Insecure Design | Partly tested | code scan | pentest agent, ai code review | 1 |
+| A07:2025 Authentication Failures | Partly tested | api attack, secret search, code scan | ai code review | 3 |
 | A08:2025 Software or Data Integrity Failures | Tested | configuration review, code scan | — | 0 |
 | A09:2025 Security Logging and Alerting Failures | Tested | code scan | — | 0 |
 | A10:2025 Mishandling of Exceptional Conditions | Tested | fuzzing, api attack | — | 2 |

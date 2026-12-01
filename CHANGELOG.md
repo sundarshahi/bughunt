@@ -1,6 +1,17 @@
 # Changelog
 
-## Unreleased
+## 0.5.0 — 2026-12-01
+
+### Which hosts a domain has
+
+- **`bughunt recon DOMAIN`** lists the host names in the certificates issued for a domain, from
+  the public certificate logs (crt.sh, else Cert Spotter), and looks each one up by name: which
+  answer today, which no longer resolve, and which publish an address inside a private network.
+  It is how a forgotten test site or an old server is found.
+- Nothing is sent to the hosts themselves. A host found this way is tested only once a scope file
+  names it; with `--scope`, the hosts already in it are marked.
+- It says when a certificate for every name under the domain exists, because a host served under
+  one does not appear in the logs.
 
 ### The pentest agent tests users against each other, and is a layer of `audit`
 

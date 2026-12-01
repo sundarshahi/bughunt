@@ -163,6 +163,18 @@ allowed" (this login cannot reach it) was barely tested. The report counts both 
 number that was really exercised. An operation that could not be tested at all (no connection, a
 broken description) is listed, and the run ends with exit status 2.
 
+## Finding the hosts without touching them
+
+A test starts from a list of hosts, and the forgotten ones are the weak ones. `recon` builds the
+list from the public logs of the certificates issued for a domain, then looks each name up. It
+asks the log search and the name servers, never the hosts: finding a host gives no permission to
+test it, so the list is where recon stops, and a scope file is how a host on it gets tested.
+
+The log's answer comes from the internet, so only a plain host name under the domain asked about
+is kept (a fuzz target holds that). The logs know only names that are in a certificate: a host
+served under a certificate for every name (`*.example.com`) is not there, and the report says so
+when such a certificate exists.
+
 ## Fuzzing: run what the repo has
 
 `fuzz` adds no layout of its own. For each language it looks for what a harness for that
@@ -344,6 +356,7 @@ code: file names, code lines, messages.
 - **Its own fuzz targets** (`fuzz/`) cover what reads untrusted input: the host guard (compared
   against a second, browser-grade address parser), the routes reader, the API report reader (also
   against a simpler model that counts outcomes independently), the scanner output reader, the
+  certificate log reader, the
   fuzzer log readers and the report writer (no value may become markup).
 - The first runs found two bugs in under 20 seconds each: the host guard accepted
   `http://[::1]example.com/` as this machine, and the routes reader let a stray `:` into a path.

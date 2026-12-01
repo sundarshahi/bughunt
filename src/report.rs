@@ -181,6 +181,7 @@ pub fn layer_name(key: &str) -> &'static str {
         "web" => "Web scan",
         "ai" => "AI tests",
         "review" => "AI code review",
+        "recon" => "Host lookup",
         "agent" => "Pentest agent",
         "fuzz" => "Fuzzing",
         _ => "Other",
@@ -199,6 +200,7 @@ pub fn method(key: &str) -> &'static str {
         "ai" => "The application's AI feature was sent known prompt-injection attacks, each carrying a fresh marker, and judged by whether the answer obeyed.",
         "agent" => "An AI pentest agent read the code and explored the running application. Every request it sent was recorded, and a finding counts only when it points at recorded requests.",
         "fuzz" => "The repository's own fuzz targets were run, feeding its parsers large numbers of generated inputs.",
+        "recon" => "The hosts of the domain were listed from the public logs of the certificates issued for it, and looked up by name. Nothing was sent to the hosts themselves.",
         "review" => "An AI tool read the source code for weaknesses in who may do what and in how input is handled. Each lead cites a line of code that was read back. None was tried against a running application.",
         _ => "",
     }

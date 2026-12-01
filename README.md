@@ -50,6 +50,7 @@ $ bughunt audit ~/code/shop --web http://localhost:3000
 | `bughunt web --url …` | Crawls a running web app and attacks its pages and parameters: SQL injection, XSS, exposed files, CORS, cookies, headers, TLS | katana, nuclei |
 | `bughunt fuzz <repo>` | Runs the repo's fuzz targets in eight languages, or any fuzzer you name | libFuzzer and friends |
 | `bughunt ai --url …` | Prompt-injection tests for the app's AI features, and a pentest agent on your own AI tool | bughunt, your AI tool |
+| `bughunt recon <domain>` | Lists the hosts a domain has, from public certificate logs, and which answer to a name today. Nothing is sent to the hosts | curl |
 | `bughunt review <repo>` | Your own AI tool reads the code for weaknesses in who may do what. Leads to verify: each must cite a line that says what it quotes | your AI tool |
 | `bughunt lab` | The pentest lab: a shop vulnerable on purpose, attacked by every layer and scored | all of the above |
 | `bughunt view <report.json>` | Browse a saved report in the terminal: summary, findings, evidence, fixes | bughunt |
@@ -72,7 +73,7 @@ fuzzer); `bughunt doctor` says which are missing and how to get them. You only n
 Type `bughunt` in a repo. It says what can run there and runs what you pick:
 
 ```
-~/code/shop                                                  bughunt 0.4.0
+~/code/shop                                                  bughunt 0.5.0
 
 bughunt · a full security check
 This folder is a git repo with Python, a Dockerfile and GitHub workflows.
@@ -124,6 +125,7 @@ bughunt ai --url http://localhost:3000 --chat /api/assistant          # prompt i
 bughunt ai --url http://localhost:3000 --agent auto --repo ~/code/shop  # a pentest agent on your AI tool
 bughunt audit ~/code/shop --url http://localhost:3000 --spec openapi.json \
   --peer alice=alice.token --peer bob=bob.token --agent auto            # every layer, and the agent as both users
+bughunt recon example.com                         # the hosts a domain has: forgotten test sites, old servers
 bughunt review ~/code/shop --agent auto           # an AI tool reads the code: leads to verify, nothing is run
 bughunt lab                                       # every layer against the lab, scored
 bughunt audit ~/code/shop --format html --output report.html --compare last.json   # a retest

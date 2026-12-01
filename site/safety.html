@@ -24,6 +24,11 @@
 <h1>Safety</h1>
 <p class="lede">A tool that attacks things should be boring about what it touches. This is everything bughunt does on your machine.</p>
 <div class="note warn"><p><strong>If you used <code>bughunt api</code> 0.2.0, upgrade.</strong> It sent write requests on runs that were meant to be read-only. <a href="found.html">What was wrong, and the fix</a>.</p></div>
+<h2 id="recon">Finding the hosts of a domain</h2>
+<pre><code>bughunt recon example.com
+bughunt recon example.com --scope scope.toml   # marks the hosts already in your scope file</code></pre>
+<p><code>recon</code> lists the host names in the certificates issued for a domain, from the public certificate logs, and looks each one up by name: which answer today, which no longer resolve, and which publish an address inside a private network. It is how a forgotten test site or an old server is found.</p>
+<p><strong>It sends nothing to the hosts.</strong> It asks the certificate log search (crt.sh, else Cert Spotter) and the name servers. Finding a host gives no permission to test it: to test one, name it in a scope file. A host served under a certificate for every name (<code>*.example.com</code>) is not in the logs, and the result says so when such a certificate exists.</p>
 <h2 id="scope">A live site you have permission to test</h2>
 <p>bughunt attacks only this machine unless you say otherwise. For a live site, such as a client's under a pentest agreement or a bug bounty programme's, give a scope file with <code>--scope FILE</code>:</p>
 <pre><code>authorized_by = &quot;Jane Doe, CTO, Example Ltd&quot;   # who gave the permission

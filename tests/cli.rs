@@ -829,6 +829,54 @@ fn an_ai_tool_reading_the_code_gives_leads_only_where_the_line_says_what_it_quot
     );
 }
 
+/// The certificate log search, standing in: crt.sh answers unless told to be down.
+const FAKE_CERT_LOGS: &str = r##"#!/bin/sh
+dir=$(dirname "$0")/..
+for a in "$@"; do url=$a; done
+printf '%s\n' "$url" >> "$dir/asked.txt"
+case "$url" in
+  *crt.sh*) [ -f "$dir/crt-down" ] && { echo "curl: (22) The requested URL returned error: 502" >&2; exit 22; }
+    cat <<'SAID'
+[{"name_value": "app.shop.invalid\n*.shop.invalid"}, {"name_value": "evil.example\nshop.invalid.evil.example"}]
+SAID
+    ;;
+  *certspotter*) [ -f "$dir/all-down" ] && { echo "curl: (28) Operation timed out" >&2; exit 28; }
+    echo '[{"dns_names": ["api.shop.invalid", "*.shop.invalid"]}]' ;;
+esac
+"##;
+
+#[test]
+fn recon_lists_a_domains_hosts_from_certificate_logs_and_sends_nothing_to_them() {
+    let s = Sandbox::new("recon");
+    s.tool("curl", FAKE_CERT_LOGS);
+    let o = s.bughunt(&["recon", "Shop.invalid."]);
+    let text = out(&o);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    assert!(text.contains("2 names in the certificates issued for shop.invalid (crt.sh)"), "{text}");
+    assert!(text.contains("0 answer to a name today, 2 do not"), "{text}");
+    assert!(text.contains("no longer resolve: app.shop.invalid, shop.invalid"), "{text}");
+    assert!(text.contains("nothing was sent to these hosts") && !text.contains("evil.example"), "{text}");
+    assert_eq!(s.read("out/recon-shop.invalid/hosts.txt"), "app.shop.invalid\nshop.invalid\n");
+    // Only the log search was asked: never a host of the domain.
+    assert_eq!(s.read("asked.txt"), "https://crt.sh/?q=%25.shop.invalid&output=json\n");
+
+    // One log search down: the other is asked. Both down: an error, never an empty list.
+    s.write("crt-down", "");
+    let o = s.bughunt(&["recon", "shop.invalid"]);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    assert!(out(&o).contains("2 names in the certificates issued for shop.invalid (Cert Spotter)"), "{}", out(&o));
+    assert_eq!(s.read("out/recon-shop.invalid/hosts.txt"), "api.shop.invalid\nshop.invalid\n");
+    s.write("all-down", "");
+    let o = s.bughunt(&["recon", "shop.invalid"]);
+    assert_eq!(code(&o), 2);
+    assert!(err(&o).contains("the certificate logs could not be searched (Cert Spotter: curl: (28)"), "{}", err(&o));
+    for not_a_domain in ["localhost", "10.0.0.1", "shop.invalid/admin", "https://shop.invalid", "shop"] {
+        let o = s.bughunt(&["recon", not_a_domain]);
+        assert_eq!(code(&o), 2, "{not_a_domain}");
+        assert!(err(&o).contains("is not a domain"), "{not_a_domain}: {}", err(&o));
+    }
+}
+
 const FAKE_BROWSER: &str = r#"#!/bin/sh
 dir=$(dirname "$0")/..
 printf '%s\n' "$@" > "$dir/browser-argv.txt"
