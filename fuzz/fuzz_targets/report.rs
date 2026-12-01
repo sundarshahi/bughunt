@@ -1,7 +1,7 @@
 #![no_main]
 //! Everything in a report can come from the repo being scanned, and its cover from the command
 //! line. Whatever it is, the HTML page gains no markup from it, and the JSON and SARIF stay valid.
-use bughunt::finding::{Engagement, Finding, Report, Severity};
+use bughunt::finding::{Engagement, Finding, Report, Reviewed, Severity};
 use bughunt::{output, Format};
 use libfuzzer_sys::arbitrary::{self, Arbitrary};
 use libfuzzer_sys::fuzz_target;
@@ -56,6 +56,10 @@ fuzz_target!(|i: Input| {
         classification: i.classification.as_deref().map(|c| format!("\"}}</style>{}", mark(c))),
         ..Engagement::default()
     });
+
+    // A scope file and a file of review decisions are written by a person, and printed too.
+    r.under(mark(&i.line));
+    r.reviewed.push(Reviewed { verdict: mark("v"), note: mark(&i.message), count: 1, what: mark(&i.subject) });
 
     let page = output::render(&r, Format::Html);
     assert!(!page.contains("<zz"), "repo text became markup:\n{page}");

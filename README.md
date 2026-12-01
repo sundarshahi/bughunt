@@ -150,7 +150,9 @@ code, not yet confirmed).
 
 `bughunt report` makes that report from saved JSON reports, from one run or several, with the
 client's name, yours, a classification and a version on the cover. It runs nothing again, so the
-wording can change without another test. With `--compare` it is a retest report.
+wording can change without another test. With `--compare` it is a retest report. With
+`--reviewed FILE`, findings you have read and judged a false positive, not applicable or an
+accepted risk leave the findings and are listed in the report with your reason.
 [A sample report](https://sundarshahi.github.io/bughunt/sample-report.html), made from a small demo
 app with planted bugs ([as Markdown](docs/sample-report.md)).
 
