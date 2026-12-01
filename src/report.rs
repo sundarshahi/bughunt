@@ -515,6 +515,14 @@ pub fn limits(r: &Report, issues: &[Issue]) -> Vec<String> {
     if layers.contains("web") && !layers.contains("api") {
         out.push("The API behind the web application was not attacked.".into());
     }
+    // The API layer says itself how much of the API only refused it.
+    let refused = r.sections.iter().filter(|s| s.ran && s.layer == "api").flat_map(|s| &s.lines);
+    if let Some(line) = refused.into_iter().find(|l| l.contains("only answered \"not allowed\"")) {
+        out.push(format!(
+            "Most of the API only refused the test's requests ({}). What a signed-in user can do there was not tested.",
+            line.trim()
+        ));
+    }
     if layers.len() == 1 {
         let only = layers.iter().next().map(|l| layer_name(l)).unwrap_or("one");
         out.push(format!("Only one kind of test ran ({only}). This is not a full assessment."));
@@ -846,6 +854,15 @@ mod tests {
         assert!(limits.contains("The running application was not attacked"), "{limits}");
         assert!(limits.contains("Only one kind of test ran (Code scan)"), "{limits}");
         assert!(limits.contains("Every finding here comes from reading the code"), "{limits}");
+        let mut api = Report::new("api", "shop".into(), String::new());
+        api.open("api", "Attack the API (REST)");
+        api.say("1,206 operations tested with 8,397 generated cases");
+        api.say("  1,177 only answered \"not allowed\": this login cannot reach them");
+        let limits = super::limits(&api, &[]).join("\n");
+        assert!(
+            limits.contains("Most of the API only refused the test's requests (1,177 only answered \"not allowed\": this login cannot reach them). What a signed-in user can do there was not tested."),
+            "{limits}"
+        );
     }
 
     #[test]

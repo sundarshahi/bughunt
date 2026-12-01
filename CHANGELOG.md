@@ -9,6 +9,7 @@
   findings leave the findings and are listed in the report as reviewed, with the reason. A decision
   that matches nothing is an error, so a typo cannot hide a finding.
 - A report with a web scan says that the scan was not signed in, and when the API was not attacked.
+  One with an API test says when most of the API only refused the requests.
 
 ### Live sites you have permission to test
 

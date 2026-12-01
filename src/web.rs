@@ -181,23 +181,48 @@ fn templates() -> Result<PathBuf> {
 }
 
 /// Whether a template sends a request to a host it names itself, not to the target: a lookup
-/// at a third party, or a login tried against some outside service.
+/// at a third party, or a login tried against some outside service. Only where a request goes
+/// counts: a made-up address sent to the target as a value (an `Origin` to test CORS) does not.
 pub fn goes_elsewhere(template: &str) -> bool {
-    use std::sync::OnceLock;
-    static REQUESTS: OnceLock<regex::Regex> = OnceLock::new();
-    static OTHER: OnceLock<regex::Regex> = OnceLock::new();
+    const PARTS: [&str; 10] =
+        ["http:", "requests:", "network:", "tcp:", "dns:", "ssl:", "headless:", "code:", "javascript:", "websocket:"];
+    const VERBS: [&str; 7] = ["GET ", "POST ", "PUT ", "HEAD ", "OPTIONS ", "PATCH ", "DELETE "];
+    // A literal address: `https://name…`, not `{{BaseURL}}` or `https://{{Hostname}}`.
+    let named = |text: &str| {
+        let rest = text.strip_prefix("https://").or_else(|| text.strip_prefix("http://"));
+        rest.is_some_and(|r| r.starts_with(|c: char| c.is_ascii_alphanumeric()))
+    };
     // What comes before the requests is about the template: its links are not requests.
-    let requests = REQUESTS.get_or_init(|| {
-        regex::Regex::new(r"(?m)^(?:http|requests|network|tcp|dns|ssl|headless|code|javascript|websocket|whois|flow):")
-            .unwrap()
-    });
-    let other = OTHER.get_or_init(|| {
-        regex::Regex::new(
-            r#"(?mi)^\s*(?:-\s*)?["']?(?:(?:GET|POST|PUT|HEAD|OPTIONS|PATCH|DELETE) )?https?://[a-z0-9]|^\s*Host:\s*[a-z0-9][a-z0-9.-]*\.[a-z]{2,}\s*$"#,
-        )
-        .unwrap()
-    });
-    requests.find(template).is_some_and(|m| other.is_match(&template[m.start()..]))
+    let mut in_requests = false;
+    let mut in_paths = false;
+    for line in template.lines() {
+        if !in_requests {
+            in_requests = PARTS.iter().any(|p| line.starts_with(p));
+            continue;
+        }
+        let text = line.trim_start();
+        if text.starts_with("path:") {
+            in_paths = true;
+            continue;
+        }
+        if in_paths {
+            match text.strip_prefix("- ") {
+                Some(item) if named(item.trim_start_matches(['"', '\''])) => return true,
+                Some(_) => continue,
+                None => in_paths = false,
+            }
+        }
+        // A raw request: its first line, or its Host header, names the host.
+        if VERBS.iter().any(|v| text.strip_prefix(v).is_some_and(named)) {
+            return true;
+        }
+        if let Some(host) = text.strip_prefix("Host:").map(str::trim) {
+            if host.contains('.') && host.chars().all(|c| c.is_ascii_alphanumeric() || c == '.' || c == '-') {
+                return true;
+            }
+        }
+    }
+    false
 }
 
 /// The list of those templates, made once for each set of templates.
@@ -495,6 +520,9 @@ mod tests {
         let own = "id: env\ninfo:\n  reference:\n    - https://example.com/docs\nhttp:\n  - method: GET\n    path:\n      - \"{{BaseURL}}/.env\"\n  - raw:\n      - |\n        GET / HTTP/1.1\n        Host: {{Hostname}}\n";
         assert!(goes_elsewhere(lookup) && goes_elsewhere(raw));
         assert!(!goes_elsewhere(own), "a link in a template's notes is not a request");
+        // Found by the lab: the CORS check sends made-up origins to the target. It was dropped, and a hole missed.
+        let cors = "id: cors\nhttp:\n  - raw:\n      - |\n        GET / HTTP/1.1\n        Host: {{Hostname}}\n        Origin: {{origin}}\n    payloads:\n      origin:\n        - \"https://evil.com\"\n";
+        assert!(!goes_elsewhere(cors), "an address sent to the target as a value is not a request to it");
         let dir = std::env::temp_dir().join(format!("bughunt-elsewhere-{}", std::process::id()));
         fs::create_dir_all(dir.join("http/a")).unwrap();
         fs::write(dir.join("http/a/lookup.yaml"), lookup).unwrap();
