@@ -15,6 +15,7 @@ pub mod infra;
 pub mod lab;
 pub mod output;
 pub mod progress;
+pub mod recon;
 pub mod report;
 pub mod scan;
 pub mod scope;

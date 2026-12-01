@@ -119,7 +119,7 @@ pub fn coverage(r: &Report) -> Option<String> {
             }
             (!parts.is_empty()).then(|| parts.join(" "))
         }
-        "lab" | "ai" => None,
+        "lab" | "ai" | "recon" => None,
         _ => {
             let what = r.sections.first().map(|s| s.title.as_str()).unwrap_or(r.command);
             Some(format!(

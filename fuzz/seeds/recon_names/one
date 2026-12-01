@@ -1,0 +1,1 @@
+[{"name_value": "app.example.com\n*.example.com"}, {"dns_names": ["api.example.com", "evil.com"]}]

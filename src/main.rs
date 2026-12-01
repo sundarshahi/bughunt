@@ -1,6 +1,6 @@
 use bughunt::finding::Report;
 use bughunt::{
-    ai, api, audit, deps, doctor, fuzz, infra, lab, output, report, scan, secrets, tools, tui, web, Ctx, Format,
+    ai, api, audit, deps, doctor, fuzz, infra, lab, output, recon, report, scan, secrets, tools, tui, web, Ctx, Format,
 };
 use clap::{CommandFactory, Parser, Subcommand};
 use std::path::PathBuf;
@@ -63,6 +63,9 @@ enum Cmd {
     Web(web::Args),
     /// Test an app's AI features for prompt injection, and run a pentest agent on your own AI tool
     Ai(ai::Args),
+    /// List the hosts a domain has, from public certificate logs, and which answer to a name today.
+    /// Nothing is sent to the hosts themselves
+    Recon(recon::Args),
     /// Have your own AI tool read the code for weaknesses in who may do what: leads to verify, nothing is run
     Review(ai::ReviewArgs),
     /// Send one request for a pentest agent: only inside `bughunt ai`, only to the app under test
@@ -158,6 +161,7 @@ fn run(cli: Cli, token: Option<String>, line: String) -> ExitCode {
         }
         Cmd::Ai(a) => Box::new(move || ai::run(&a, &ctx)),
         Cmd::Review(a) => Box::new(move || ai::review(&a, &ctx)),
+        Cmd::Recon(a) => Box::new(move || recon::run(&a, &ctx)),
         Cmd::Lab(a) => Box::new(move || lab::run(&a, &ctx)),
         Cmd::Audit(a) => Box::new(move || audit::run(&a, &ctx)),
         Cmd::Scan(a) => Box::new(move || scan::run(&a, &ctx)),

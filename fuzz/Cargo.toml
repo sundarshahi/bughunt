@@ -65,3 +65,10 @@ path = "fuzz_targets/logs.rs"
 test = false
 doc = false
 bench = false
+
+[[bin]]
+name = "recon_names"
+path = "fuzz_targets/recon_names.rs"
+test = false
+doc = false
+bench = false
