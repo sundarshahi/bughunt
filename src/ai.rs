@@ -47,6 +47,9 @@ pub struct Args {
     /// A test user's login token, used for the chat endpoint and offered to the agent
     #[arg(long, value_name = "FILE")]
     pub token_file: Option<PathBuf>,
+    /// Two or more users for the agent, as NAME=TOKEN_FILE: it tests whether one can reach another's data
+    #[arg(long, value_name = "NAME=FILE")]
+    pub peer: Vec<String>,
     /// Allow one host that is not this machine: a test environment you own, never production
     #[arg(long, value_name = "HOST")]
     pub allow_host: Option<String>,
@@ -95,7 +98,19 @@ pub fn run(a: &Args, ctx: &Ctx) -> Result<Report> {
             Ok(t) => {
                 report.open("ai", &title);
                 report.say(format!("{} requests sent through bughunt probe, all recorded", t.probes));
+                report.say(match t.users.len() {
+                    0 => "no logins given: only what anyone can reach was tested".to_string(),
+                    1 => "one login given: one user reaching another's data was not tested".to_string(),
+                    n => format!("{n} users given ({}): tested against each other", t.users.join(", ")),
+                });
                 report.say(format!("{} findings backed by recorded requests", t.findings.len()));
+                if !t.held.is_empty() {
+                    report.say(format!(
+                        "{} attacks tried that the app held against, each with its recorded requests: {}",
+                        t.held.len(),
+                        t.held.join("; ")
+                    ));
+                }
                 if !t.unproven.is_empty() {
                     report.say(format!(
                         "{} claims left out, not backed by any recorded request: {}",
@@ -418,11 +433,15 @@ pub fn pick_agent(choice: &str) -> Result<String> {
     tools::need(choice).map(|_| choice.to_string())
 }
 
-fn brief(base: &str, write: bool, users: &[String]) -> String {
-    let users = if users.is_empty() {
-        "No logins were given: test what anyone can reach.".to_string()
-    } else {
-        format!("You can send requests as these users with --as: {}. Use them to test whether one user can reach another's data.", users.join(", "))
+pub fn brief(base: &str, write: bool, users: &[String]) -> String {
+    let users = match users.len() {
+        0 => "No logins were given: test what anyone can reach.".to_string(),
+        1 => format!("You can send requests as this user with --as: {}.", users[0]),
+        _ => format!(
+            "You can send requests as these users with --as: {}. They are different people, and may be in \
+             different companies: whether one can reach what belongs to another is the first thing to test.",
+            users.join(", ")
+        ),
     };
     let methods = if write {
         "GET, HEAD, OPTIONS, POST, PUT, PATCH and DELETE"
@@ -438,11 +457,22 @@ Your only way to send requests to the application is this command, run in the sh
 It allows {methods}. Every request is recorded with a number (\"probe 7\"). You cannot use any other command to reach the network, and you must not try.
 {users}
 
-Look for real, exploitable weaknesses: broken access control (one user reaching another's data, admin routes without a check), missing login checks, injection (SQL, command, template), cross-site scripting, sensitive data or files exposed, server errors that leak internals, business-logic flaws. Confirm each with requests before you report it. Do not report a weakness you did not confirm with a probe.
+Work in this order. Leave a line of attack once it is confirmed or clearly holds.
+1. Map it. Read the routes and the code that decides who may do what. Note which records belong to one user or one company, and which routes are for admins or managers.
+2. One user reaching another's data (needs two users). As one user, find the id of something that user owns. Request it as the other, and the reverse. Try the single record, lists with a filter (user_id, company_id, owner), nested routes, and ids in the query string or the body.
+3. Actions above the user's role. Admin and manager routes as an ordinary user. A role, owner or company field the server takes from the request.
+4. No login. The routes you mapped, sent without --as.
+5. Input that reaches a query, a command, a template or a file path. Confirm by a difference in the answer, never by damage.
+6. Requests the server makes for you (to an address in a parameter), redirects to an address in a parameter, files read by name.
+7. Answers that carry more than they should: another user's fields, secrets, internals in an error.
+
+Never guess passwords, never send many requests to slow or stop the application, and never report a weakness you did not confirm with a probe.
 
 When you are done, write a line containing only BUGHUNT-FINDINGS and then a JSON array, one object per confirmed weakness:
 [{{\"title\": \"short name\", \"severity\": \"critical|high|medium|low\", \"where\": \"METHOD /path\", \"probes\": [the probe numbers that prove it], \"why\": \"what an attacker can do\", \"fix\": \"what to change\"}}]
-Write an empty array if you confirmed nothing."
+Write an empty array if you confirmed nothing.
+Then write a line containing only BUGHUNT-HELD and a JSON array of the attacks you tried that the application held against:
+[{{\"what\": \"short name of the attack and where\", \"probes\": [the probe numbers that show it held]}}]"
     )
 }
 
@@ -521,23 +551,49 @@ struct Claim {
     fix: String,
 }
 
+#[derive(Deserialize)]
+struct Held {
+    #[serde(default)]
+    what: String,
+    #[serde(default)]
+    probes: Vec<usize>,
+}
+
 pub struct Pentest {
     pub findings: Vec<Finding>,
     pub unproven: Vec<String>,
+    /// Attacks the agent tried that the app held against, each backed by recorded requests.
+    pub held: Vec<String>,
     pub probes: usize,
+    /// The users the agent could send requests as.
+    pub users: Vec<String>,
+}
+
+/// The JSON array after the last line that says `marker`, up to the next marker if there is one.
+fn array_after<T: serde::de::DeserializeOwned>(text: &str, marker: &str, until: &str) -> Vec<T> {
+    text.rfind(marker)
+        .and_then(|at| {
+            let rest = &text[at + marker.len()..];
+            let rest = &rest[..rest.find(until).unwrap_or(rest.len())];
+            let (start, end) = (rest.find('[')?, rest.rfind(']')?);
+            serde_json::from_str(rest.get(start..=end)?).ok()
+        })
+        .unwrap_or_default()
 }
 
 /// The agent's claims, kept only where they point at requests bughunt recorded.
 pub fn verify(text: &str, probes: &[Probe]) -> Pentest {
-    let claims: Vec<Claim> = text
-        .rfind("BUGHUNT-FINDINGS")
-        .and_then(|at| {
-            let rest = &text[at..];
-            let (start, end) = (rest.find('[')?, rest.rfind(']')?);
-            serde_json::from_str(&rest[start..=end]).ok()
-        })
-        .unwrap_or_default();
+    let claims: Vec<Claim> = array_after(text, "BUGHUNT-FINDINGS", "BUGHUNT-HELD");
     let by_id: BTreeMap<usize, &Probe> = probes.iter().map(|p| (p.id, p)).collect();
+    // The same rule for what held: it counts only with requests that were really sent.
+    let held: Vec<String> = array_after::<Held>(text, "BUGHUNT-HELD", "BUGHUNT-FINDINGS")
+        .into_iter()
+        .filter(|h| {
+            !h.what.trim().is_empty() && !h.probes.is_empty() && h.probes.iter().all(|id| by_id.contains_key(id))
+        })
+        .map(|h| cut(h.what.trim(), 90))
+        .take(20)
+        .collect();
     let mut findings = Vec::new();
     let mut unproven = Vec::new();
     for c in claims {
@@ -593,16 +649,16 @@ pub fn verify(text: &str, probes: &[Probe]) -> Pentest {
             status: None,
         });
     }
-    Pentest { findings, unproven, probes: probes.len() }
+    Pentest { findings, unproven, held, probes: probes.len(), users: Vec::new() }
 }
 
 fn pentest(agent: &str, base: &str, repo: &Path, a: &Args, token: &str, out: &Path, pause_ms: u64) -> Result<Pentest> {
     // The scope sits outside the repo, where the agent's read tools do not reach.
     let log = out.join("probes.jsonl");
     let _ = fs::remove_file(&log);
-    let mut users = BTreeMap::new();
-    if !token.is_empty() {
-        users.insert("user".to_string(), token.to_string());
+    let mut users: BTreeMap<String, String> = crate::api::read_peers(&a.peer)?.into_iter().collect();
+    if !token.is_empty() && !users.values().any(|t| t == token) {
+        users.entry("user".to_string()).or_insert_with(|| token.to_string());
     }
     let host = host_of(base).unwrap_or_default();
     let scope = Scope {
@@ -647,7 +703,7 @@ fn pentest(agent: &str, base: &str, repo: &Path, a: &Args, token: &str, out: &Pa
     }
     let text = final_text(agent, &said);
     let probes: Vec<Probe> = tools::read_lossy(&log).lines().filter_map(|l| serde_json::from_str(l).ok()).collect();
-    Ok(verify(&text, &probes))
+    Ok(Pentest { users: names, ..verify(&text, &probes) })
 }
 
 fn write_private(path: &Path, body: &str) -> Result<()> {
@@ -697,9 +753,12 @@ mod tests {
 BUGHUNT-FINDINGS
 [{"title": "Bob can read Alice's order", "severity": "high", "where": "GET /api/orders/{id}", "probes": [1, 2], "why": "Any user reads any order", "fix": "Scope orders to the owner"},
  {"title": "Admin panel open", "severity": "critical", "where": "GET /admin", "probes": [9], "why": "x", "fix": "y"},
- {"title": "Nothing cited", "severity": "high", "where": "GET /x", "probes": []}]"#;
+ {"title": "Nothing cited", "severity": "high", "where": "GET /x", "probes": []}]
+BUGHUNT-HELD
+[{"what": "Admin routes as alice", "probes": [1]}, {"what": "SQL in the search box", "probes": [40]}, {"what": "No probes", "probes": []}]"#;
         let p = verify(text, &probes);
         assert_eq!(p.findings.len(), 1);
+        assert_eq!(p.held, ["Admin routes as alice"], "what held counts only with requests that were sent");
         let f = &p.findings[0];
         assert_eq!((f.rule.as_str(), f.severity), ("agent-bob-can-read-alice-s-order", Severity::High));
         assert!(
@@ -713,6 +772,16 @@ BUGHUNT-FINDINGS
             "a claim citing a request that never happened is dropped"
         );
         assert!(verify("no findings line at all", &probes).findings.is_empty());
+    }
+
+    #[test]
+    fn the_agent_is_told_who_it_can_be_and_to_test_them_against_each_other() {
+        let two = brief("http://localhost:3000", false, &["alice".into(), "bob".into()]);
+        assert!(two.contains("--as: alice, bob") && two.contains("is the first thing to test"), "{two}");
+        assert!(two.contains("only GET, HEAD and OPTIONS") && two.contains("BUGHUNT-HELD"), "{two}");
+        assert!(two.contains("Never guess passwords"), "{two}");
+        let none = brief("http://localhost:3000", true, &[]);
+        assert!(none.contains("No logins were given") && none.contains("PATCH and DELETE"), "{none}");
     }
 
     #[test]

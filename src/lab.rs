@@ -170,18 +170,20 @@ pub fn run(a: &Args, ctx: &Ctx) -> Result<Report> {
         let args = fuzz::Args { repo: app.clone(), seconds: Some(a.seconds), only: Vec::new() };
         steps.push(("fuzz", "Fuzz", Box::new(move || fuzz::run(&args, lab_ctx))));
     }
+    // The lab's two customers: the API layer and the pentest agent test them against each other.
+    let (alice, bob) = (root.join("alice.token"), root.join("bob.token"));
+    fs::write(&alice, "lab-alice-token\n")
+        .and_then(|_| fs::write(&bob, "lab-bob-token\n"))
+        .map_err(|e| e.to_string())?;
+    let peers = vec![format!("alice={}", alice.display()), format!("bob={}", bob.display())];
     if !skip("api") {
-        let (alice, bob) = (root.join("alice.token"), root.join("bob.token"));
-        fs::write(&alice, "lab-alice-token\n")
-            .and_then(|_| fs::write(&bob, "lab-bob-token\n"))
-            .map_err(|e| e.to_string())?;
         let args = api::Args {
             url: url.clone(),
             spec: Some(app.join("openapi.json")),
             rails_routes: None,
             graphql: None,
             token_file: None,
-            peer: vec![format!("alice={}", alice.display()), format!("bob={}", bob.display())],
+            peer: peers.clone(),
             examples: 20,
             write: false,
             full: false,
@@ -204,6 +206,7 @@ pub fn run(a: &Args, ctx: &Ctx) -> Result<Report> {
             minutes: 15,
             write: false,
             token_file: None,
+            peer: if a.agent.is_some() { peers.clone() } else { Vec::new() },
             allow_host: None,
         };
         steps.push(("ai", "AI", Box::new(move || ai::run(&args, lab_ctx))));

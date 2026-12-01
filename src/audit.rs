@@ -2,7 +2,7 @@
 
 use crate::finding::Report;
 use crate::progress::{self, Step};
-use crate::{api, deps, fuzz, infra, scan, secrets, tools, web, Ctx, Result};
+use crate::{ai, api, deps, fuzz, infra, scan, secrets, tools, web, Ctx, Result};
 use std::path::PathBuf;
 
 #[derive(clap::Args)]
@@ -57,6 +57,16 @@ pub struct Args {
     /// Allow one API host that is not this machine: a test environment you own, never production
     #[arg(long, value_name = "HOST", requires = "url")]
     pub allow_host: Option<String>,
+    /// Also run a pentest agent on your own AI tool (claude, codex, gemini, copilot or auto) against
+    /// the running app. It reads this repo, and tests the --peer users against each other
+    #[arg(long, value_name = "TOOL")]
+    pub agent: Option<String>,
+    /// The most minutes the agent may take
+    #[arg(long, default_value_t = 15, value_name = "N")]
+    pub agent_minutes: u64,
+    /// The path of the app's AI chat endpoint, to test for prompt injection (e.g. /api/assistant)
+    #[arg(long, value_name = "PATH")]
+    pub chat: Option<String>,
 }
 
 /// The layers that read the repo itself. `api` and `web` run when given an address.
@@ -69,6 +79,11 @@ pub fn run(a: &Args, ctx: &Ctx) -> Result<Report> {
         if !LAYERS.contains(&layer.as_str()) {
             return Err(format!("--skip {layer}: choose from {}", LAYERS.join(", ")));
         }
+    }
+    // The AI tests need the app running: its API address, or else its web address.
+    let running = a.url.as_ref().or(a.web.as_ref());
+    if running.is_none() && (a.agent.is_some() || a.chat.is_some()) {
+        return Err("--agent and --chat test the running app: add --url (its API) or --web (its pages)".into());
     }
     let skipped = |layer: &str| a.skip.iter().any(|s| s == layer);
     let name = tools::dir_name(&repo);
@@ -122,6 +137,21 @@ pub fn run(a: &Args, ctx: &Ctx) -> Result<Report> {
     if let Some(url) = &a.web {
         let args = web::Args { url: url.clone(), allow_host: a.allow_host.clone(), depth: 3, minutes: 30 };
         steps.push(("web", "Web app", Box::new(move || web::run(&args, ctx))));
+    }
+    if let (Some(url), true) = (running, a.agent.is_some() || a.chat.is_some()) {
+        let args = ai::Args {
+            url: url.clone(),
+            chat: a.chat.clone(),
+            chat_field: "message".into(),
+            agent: a.agent.clone(),
+            repo: Some(repo.clone()),
+            minutes: a.agent_minutes,
+            write: a.write || a.full,
+            token_file: a.token_file.clone(),
+            peer: a.peer.clone(),
+            allow_host: a.allow_host.clone(),
+        };
+        steps.push(("ai", "AI", Box::new(move || ai::run(&args, ctx))));
     }
     progress::run_steps(&mut report, steps);
     Ok(report)

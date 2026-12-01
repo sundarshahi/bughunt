@@ -121,6 +121,8 @@ bughunt infra ~/code/shop
 bughunt web --url http://localhost:3000
 bughunt ai --url http://localhost:3000 --chat /api/assistant          # prompt injection
 bughunt ai --url http://localhost:3000 --agent auto --repo ~/code/shop  # a pentest agent on your AI tool
+bughunt audit ~/code/shop --url http://localhost:3000 --spec openapi.json \
+  --peer alice=alice.token --peer bob=bob.token --agent auto            # every layer, and the agent as both users
 bughunt lab                                       # every layer against the lab, scored
 bughunt audit ~/code/shop --format html --output report.html --compare last.json   # a retest
 bughunt report audit.json api.json --client "Acme Ltd" --author "You" --output report.pdf   # the report to hand over

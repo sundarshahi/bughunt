@@ -2,6 +2,18 @@
 
 ## Unreleased
 
+### The pentest agent tests users against each other, and is a layer of `audit`
+
+- **`--peer NAME=TOKEN_FILE`** for `bughunt ai`: two or more users for the agent. It tests whether
+  one can reach what belongs to another first, then actions above a user's role, then routes with
+  no login, then injection. It knows the users by name only; the tokens never reach it.
+- **`bughunt audit --agent TOOL`** (with `--url` or `--web`) runs the agent as one more layer,
+  reading the repo being audited, with the same `--peer` users the API layer tests. `--chat PATH`
+  adds the prompt-injection tests, `--agent-minutes` sets its time.
+- The agent also reports the attacks it tried that the app held against. Each counts only with the
+  recorded requests that show it, the same rule as for a finding.
+- The lab's agent (`bughunt lab --agent`) now runs as the lab's two customers.
+
 ### Findings you have read
 
 - **`bughunt report --reviewed FILE`**: a file of decisions, each naming findings (by layer, rule,

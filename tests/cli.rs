@@ -702,6 +702,64 @@ fn a_live_site_is_attacked_only_under_a_scope_file_slowly_and_read_only() {
     assert!(out(&o).contains("At most 3 requests a second, changes to data allowed."), "{}", out(&o));
 }
 
+/// An AI tool that sends nothing and claims a finding: what it was given is kept to look at.
+const FAKE_AGENT: &str = r#"#!/bin/sh
+dir=$(dirname "$0")/..
+printf '%s\n' "$@" > "$dir/agent-argv.txt"
+cp "$BUGHUNT_PROBE" "$dir/agent-scope.json"
+ls -l "$BUGHUNT_PROBE" | cut -c1-10 > "$dir/agent-scope.mode"
+pwd -P > "$dir/agent-cwd.txt"
+printf '%s' '{"result": "done\nBUGHUNT-FINDINGS\n[{\"title\": \"Made up\", \"severity\": \"high\", \"where\": \"GET /x\", \"probes\": [7]}]\nBUGHUNT-HELD\n[{\"what\": \"Also made up\", \"probes\": [8]}]"}'
+"#;
+
+#[test]
+fn audit_runs_the_pentest_agent_as_a_layer_with_the_users_to_test_against_each_other() {
+    let s = Sandbox::new("agent");
+    s.tool("uvx", FAKE_UVX);
+    s.tool("claude", FAKE_AGENT);
+    s.write("alice.token", "alice-secret-token\n");
+    s.write("bob.token", "bob-secret-token\n");
+    let audit = ["audit", "repo", "--skip", "scan,deps,secrets,infra,fuzz"];
+    let o = s.bughunt(&[&audit[..], &["--agent", "claude"]].concat());
+    assert_eq!(code(&o), 2);
+    assert!(err(&o).contains("--agent and --chat test the running app"), "{}", err(&o));
+
+    let app = [
+        "--url",
+        "http://localhost:3000",
+        "--spec",
+        "spec.json",
+        "--peer",
+        "alice=alice.token",
+        "--peer",
+        "bob=bob.token",
+    ];
+    let o = s.bughunt(&[&audit[..], &app[..], &["--agent", "claude", "--agent-minutes", "1"]].concat());
+    let text = out(&o);
+    assert_eq!(code(&o), 1, "{}", err(&o));
+    assert!(text.contains("== Pentest agent (claude) =="), "{text}");
+    assert!(text.contains("2 users given (alice, bob): tested against each other"), "{text}");
+    // What the tool only says counts for nothing: no request was recorded.
+    assert!(text.contains("0 findings backed by recorded requests"), "{text}");
+    assert!(text.contains("1 claims left out, not backed by any recorded request: Made up"), "{text}");
+    assert!(!text.contains("Also made up") && !text.contains("secret-token"), "{text}");
+
+    let prompt = s.read("agent-argv.txt");
+    assert!(prompt.contains("--as: alice, bob") && prompt.contains("bughunt probe METHOD /path"), "{prompt}");
+    assert!(prompt.contains("only GET, HEAD and OPTIONS"), "{prompt}");
+    assert!(!prompt.contains("secret-token"), "the agent is given names, never the tokens: {prompt}");
+    let scope = s.read("agent-scope.json");
+    assert!(scope.contains("alice-secret-token") && scope.contains("bob-secret-token"), "{scope}");
+    assert!(scope.contains("\"write\":false") && scope.contains("\"base\":\"http://localhost:3000\""), "{scope}");
+    assert_eq!(s.read("agent-scope.mode"), "-rw-------\n", "only this account can read the tokens");
+    assert!(!s.root.join("out/ai-localhost_3000/probe-scope.json").exists(), "removed after the run");
+    assert_eq!(
+        s.read("agent-cwd.txt").trim(),
+        s.root.join("repo").to_str().unwrap(),
+        "it reads the repo being audited"
+    );
+}
+
 const FAKE_BROWSER: &str = r#"#!/bin/sh
 dir=$(dirname "$0")/..
 printf '%s\n' "$@" > "$dir/browser-argv.txt"
