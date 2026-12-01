@@ -32,6 +32,10 @@ struct Cli {
     /// that this run did not find is listed as fixed
     #[arg(long, global = true, value_name = "REPORT.json")]
     compare: Option<PathBuf>,
+    /// A live site you have permission to test: a file naming its hosts, who gave the permission
+    /// and until when. Hosts in it are attacked slowly, and only read unless it says otherwise
+    #[arg(long, global = true, value_name = "FILE")]
+    scope: Option<PathBuf>,
     /// No live screens: print the report as it is, even in a terminal
     #[arg(long, global = true)]
     plain: bool,
@@ -85,8 +89,19 @@ fn run(cli: Cli, token: Option<String>, line: String) -> ExitCode {
         return ExitCode::from(2);
     }
     let work = cli.out_dir.clone().unwrap_or_else(tools::default_out_dir);
-    let ctx =
-        Ctx { out_dir: cli.out_dir.clone().unwrap_or_else(tools::default_out_dir), config: cli.config.clone(), token };
+    let scope = match cli.scope.as_deref().map(bughunt::scope::load).transpose() {
+        Ok(scope) => scope,
+        Err(e) => {
+            eprintln!("bughunt: {e}");
+            return ExitCode::from(2);
+        }
+    };
+    let ctx = Ctx {
+        out_dir: cli.out_dir.clone().unwrap_or_else(tools::default_out_dir),
+        config: cli.config.clone(),
+        token,
+        scope,
+    };
     let cmd = match cli.cmd {
         Some(cmd) => cmd,
         None if screens => match tui::start(&ctx.out_dir) {

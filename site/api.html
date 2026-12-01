@@ -107,7 +107,8 @@ bughunt api --url grpc://localhost:50051 --write</code></pre>
 <tr><td><code>--examples N</code></td><td>Generated requests per operation (default 8).</td></tr>
 <tr><td><code>--write</code></td><td>Also send every method or mutation that changes data.</td></tr>
 <tr><td><code>--full</code></td><td>Every method, every check, every phase.</td></tr>
-<tr><td><code>--allow-host HOST</code></td><td>Allow one host that is not this machine.</td></tr>
+<tr><td><code>--allow-host HOST</code></td><td>Allow one host that is not this machine: a test environment you own.</td></tr>
+<tr><td><code>--scope FILE</code></td><td>A live site you have permission to test: <a href="safety.html#scope">a scope file</a> names its hosts, who gave the permission and until when.</td></tr>
 <tr><td><code>-- …</code></td><td>Flags for Schemathesis that pace or narrow the run, such as <code>--rate-limit</code>, <code>--max-time</code>, <code>--exclude-path-regex</code> and <code>--workers</code>. Flags that would change the address, the methods or the headers are refused.</td></tr>
 </tbody></table></div>
 

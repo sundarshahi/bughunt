@@ -38,12 +38,13 @@ pub fn run(a: &Args, ctx: &Ctx) -> Result<Report> {
         .filter(|_| a.url.starts_with("http://") || a.url.starts_with("https://"))
         .ok_or_else(|| format!("refusing {:?}: give a plain address like http://localhost:3000", a.url))?;
     let local = is_local(&host);
-    if !local && a.allow_host.as_deref().map(str::to_ascii_lowercase) != Some(host.clone()) {
-        return Err(format!(
-            "refusing {host}: this sends thousands of attack requests. Pass --allow-host {host} only for a test \
-             environment you own, never production."
-        ));
-    }
+    let scope = crate::scope::leave(
+        &host,
+        a.allow_host.as_deref(),
+        ctx.scope.as_ref(),
+        "this sends thousands of attack requests",
+    )?;
+    let pace = scope.map(crate::scope::Scope::rate);
     tools::need("katana")?;
     tools::need("nuclei")?;
     let templates = templates()?;
@@ -51,6 +52,9 @@ pub fn run(a: &Args, ctx: &Ctx) -> Result<Report> {
     fs::create_dir_all(&out).map_err(|e| format!("could not create {}: {e}", out.display()))?;
     let out = out.canonicalize().map_err(|e| e.to_string())?;
     let mut report = Report::new("web", a.url.clone(), out.display().to_string());
+    if let Some(s) = scope {
+        report.under(s.line());
+    }
     report.open("web", "Web app");
     let limit = a.minutes * 60;
 
@@ -58,7 +62,8 @@ pub fn run(a: &Args, ctx: &Ctx) -> Result<Report> {
     let crawl = out.join("crawl.txt");
     let _ = fs::remove_file(&crawl);
     let mut cmd = tool("katana", &out, local, &host);
-    cmd.args(["-u", &a.url, "-d", &a.depth.to_string(), "-jc", "-fs", "fqdn", "-duc", "-silent", "-rl", "50"]);
+    let crawl_pace = pace.unwrap_or(50).min(50).to_string();
+    cmd.args(["-u", &a.url, "-d", &a.depth.to_string(), "-jc", "-fs", "fqdn", "-duc", "-silent", "-rl", &crawl_pace]);
     cmd.args(["-timeout", "10", "-ct", &format!("{}", (limit / 4).max(60)), "-o"]).arg(&crawl);
     tools::run_for(&mut cmd, &out.join("katana.log"), limit)?;
     let mut urls: Vec<String> =
@@ -72,7 +77,7 @@ pub fn run(a: &Args, ctx: &Ctx) -> Result<Report> {
 
     // 2. The site as a whole: exposed files, misconfiguration, known vulnerable software; TLS on https.
     let whole = out.join("site.jsonl");
-    let mut cmd = nuclei(&out, local, &host);
+    let mut cmd = nuclei(&out, local, &host, pace);
     cmd.args(["-u", &a.url, "-t"]).arg(templates.join("http"));
     if a.url.starts_with("https://") {
         cmd.arg("-t").arg(templates.join("ssl"));
@@ -82,7 +87,7 @@ pub fn run(a: &Args, ctx: &Ctx) -> Result<Report> {
 
     // 3. Every parameter the crawl found: injection, XSS and the like.
     let params = out.join("params.jsonl");
-    let mut cmd = nuclei(&out, local, &host);
+    let mut cmd = nuclei(&out, local, &host, pace);
     cmd.arg("-l").arg(&crawl).args(["-dast", "-t"]).arg(templates.join("dast")).arg("-o").arg(&params);
     run_nuclei(&mut cmd, &out.join("params.log"), limit)?;
 
@@ -113,11 +118,14 @@ fn tool(program: &str, out: &Path, local: bool, host: &str) -> Command {
     cmd
 }
 
-fn nuclei(out: &Path, local: bool, host: &str) -> Command {
+/// `pace`: the most requests a second, for a host that a scope file names.
+fn nuclei(out: &Path, local: bool, host: &str, pace: Option<u32>) -> Command {
     let mut cmd = tool("nuclei", out, local, host);
+    let (rate, at_once) = (pace.unwrap_or(150), pace.unwrap_or(25).min(25));
     // -ni: no out-of-band server, so nothing about the target is sent to a third party.
     // dos and intrusive templates are never run; updates are not checked mid-scan.
-    cmd.args(["-duc", "-ni", "-etags", "dos,intrusive", "-rl", "150", "-c", "25", "-timeout", "8"]);
+    cmd.args(["-duc", "-ni", "-etags", "dos,intrusive", "-timeout", "8"]);
+    cmd.args(["-rl", &rate.to_string(), "-c", &at_once.to_string()]);
     cmd.args(["-jsonl", "-silent", "-or", "-ot"]);
     cmd
 }
@@ -419,6 +427,18 @@ pub fn triage(hits: &[Hit], base: &str) -> Triage {
 mod tests {
     use super::*;
     use serde_json::json;
+
+    #[test]
+    fn a_host_in_scope_is_scanned_at_the_scopes_pace_and_never_with_checks_that_can_take_it_down() {
+        let args = |pace| -> Vec<String> {
+            let cmd = nuclei(Path::new("/tmp"), false, "shop.example.com", pace);
+            cmd.get_args().map(|a| a.to_string_lossy().into_owned()).collect()
+        };
+        let paced = args(Some(10)).join(" ");
+        assert!(paced.contains("-rl 10 -c 10") && paced.contains("-etags dos,intrusive"), "{paced}");
+        let local = args(None).join(" ");
+        assert!(local.contains("-rl 150 -c 25") && local.contains("-etags dos,intrusive"), "{local}");
+    }
 
     fn hit(
         template: &str,

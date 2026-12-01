@@ -56,11 +56,8 @@ pub fn run(a: &Args, ctx: &Ctx) -> Result<Report> {
     let host = host_of(&a.url)
         .filter(|_| a.url.starts_with("http://") || a.url.starts_with("https://"))
         .ok_or_else(|| format!("refusing {:?}: give a plain address like http://localhost:3000", a.url))?;
-    if !is_local(&host) && a.allow_host.as_deref().map(str::to_ascii_lowercase) != Some(host.clone()) {
-        return Err(format!(
-            "refusing {host}: pass --allow-host {host} only for a test environment you own, never production."
-        ));
-    }
+    let scope = crate::scope::leave(&host, a.allow_host.as_deref(), ctx.scope.as_ref(), "this sends attack requests")?;
+    crate::scope::may_write(scope, a.write)?;
     if a.chat.is_none() && a.agent.is_none() {
         return Err(
             "say what to test: --chat /path for prompt injection, --agent TOOL for a pentest agent, or both".into()
@@ -78,6 +75,10 @@ pub fn run(a: &Args, ctx: &Ctx) -> Result<Report> {
     };
     let base = a.url.trim_end_matches('/').to_string();
     let mut report = Report::new("ai", a.url.clone(), out.display().to_string());
+    if let Some(s) = scope {
+        report.under(s.line());
+    }
+    let pause_ms = scope.map(|s| 1000 / u64::from(s.rate())).unwrap_or(0);
 
     if let Some(chat) = &a.chat {
         report.open("ai", "AI feature: prompt injection");
@@ -90,7 +91,7 @@ pub fn run(a: &Args, ctx: &Ctx) -> Result<Report> {
         let repo = a.repo.clone().unwrap_or_else(|| std::env::current_dir().unwrap_or_default());
         let repo = repo.canonicalize().map_err(|e| format!("{}: {e}", repo.display()))?;
         let title = format!("Pentest agent ({agent})");
-        match pentest(&agent, &base, &repo, a, &token, &out) {
+        match pentest(&agent, &base, &repo, a, &token, &out, pause_ms) {
             Ok(t) => {
                 report.open("ai", &title);
                 report.say(format!("{} requests sent through bughunt probe, all recorded", t.probes));
@@ -305,6 +306,9 @@ pub struct Scope {
     pub log: PathBuf,
     /// Login tokens by user name, for `--as`.
     pub users: BTreeMap<String, String>,
+    /// The wait before each request, for a host a scope file sets the pace of.
+    #[serde(default)]
+    pub pause_ms: u64,
 }
 
 #[derive(clap::Args)]
@@ -371,6 +375,7 @@ pub fn probe(p: &ProbeArgs) -> Result<String> {
         })?;
         headers.push(("Authorization".into(), format!("Bearer {token}")));
     }
+    std::thread::sleep(std::time::Duration::from_millis(scope.pause_ms));
     let (status, answer) =
         send(&method, &format!("{}{}", scope.base, p.path), &headers, p.data.as_deref(), scope.local)?;
     let mut answer = cut(&answer, 6000);
@@ -591,7 +596,7 @@ pub fn verify(text: &str, probes: &[Probe]) -> Pentest {
     Pentest { findings, unproven, probes: probes.len() }
 }
 
-fn pentest(agent: &str, base: &str, repo: &Path, a: &Args, token: &str, out: &Path) -> Result<Pentest> {
+fn pentest(agent: &str, base: &str, repo: &Path, a: &Args, token: &str, out: &Path, pause_ms: u64) -> Result<Pentest> {
     // The scope sits outside the repo, where the agent's read tools do not reach.
     let log = out.join("probes.jsonl");
     let _ = fs::remove_file(&log);
@@ -606,6 +611,7 @@ fn pentest(agent: &str, base: &str, repo: &Path, a: &Args, token: &str, out: &Pa
         local: local_or(&host, &a.allow_host),
         log: log.clone(),
         users,
+        pause_ms,
     };
     let scope_file = out.join("probe-scope.json");
     let _ = fs::remove_file(&scope_file);
@@ -726,6 +732,7 @@ BUGHUNT-FINDINGS
             local: true,
             log: dir.join("log"),
             users: BTreeMap::new(),
+            pause_ms: 0,
         };
         let file = dir.join("scope.json");
         fs::write(&file, serde_json::to_string(&scope).unwrap()).unwrap();

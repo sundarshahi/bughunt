@@ -593,6 +593,7 @@ pub fn merge(reports: Vec<Report>, mut engagement: Engagement, target: Option<St
         out.suppressed.not_shipped += r.suppressed.not_shipped;
         out.suppressed.baseline += r.suppressed.baseline;
         out.suppressed.low += r.suppressed.low;
+        r.authorised.iter().for_each(|p| out.under(p.clone()));
         out.findings.extend(r.findings.into_iter().filter(|f| seen.insert(f.fingerprint.clone())));
         for s in r.sections {
             match sections.iter_mut().find(|have| have.layer == s.layer && have.title == s.title) {

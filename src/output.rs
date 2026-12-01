@@ -196,6 +196,9 @@ fn text(r: &Report) -> String {
     if let Some(note) = coverage(r) {
         out.push_str(&format!("\n{}\n", printable(&note)));
     }
+    for permission in &r.authorised {
+        out.push_str(&format!("scope: {}\n", printable(permission)));
+    }
     out.push_str(&format!("logs: {}\n", r.logs));
     out
 }
@@ -542,6 +545,9 @@ fn markdown(r: &Report) -> String {
 
     o.push_str(&format!("## {}\n\n", d.heading("scope")));
     o.push_str(&format!("- **Target:** {}\n", md_code(&r.target)));
+    for permission in &r.authorised {
+        o.push_str(&format!("- **Authorisation.** {}\n", md(permission)));
+    }
     for (layer, how, line) in d.methods() {
         o.push_str(&format!("- **{}.** {how} Result: {}\n", report::layer_name(layer), md(&line)));
     }
@@ -869,6 +875,9 @@ fn html(r: &Report) -> String {
     o.push_str(&h2("scope"));
     o.push_str("<table class=\"kv\">\n<tbody>\n");
     o.push_str(&format!("<tr><th>Target</th><td><code>{}</code></td></tr>\n", esc(&r.target)));
+    for permission in &r.authorised {
+        o.push_str(&format!("<tr><th>Authorisation</th><td>{}</td></tr>\n", esc(permission)));
+    }
     for (layer, how, line) in d.methods() {
         o.push_str(&format!(
             "<tr><th>{}</th><td><p>{how}</p><span class=\"small\">Result: {}</span></td></tr>\n",

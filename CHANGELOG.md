@@ -2,6 +2,16 @@
 
 ## Unreleased
 
+### Live sites you have permission to test
+
+- **`--scope FILE`** for `api`, `web`, `ai` and `audit`: a file that names the hosts, who gave the
+  permission, and the last day it holds. A host it names can be attacked though it is not this
+  machine; a host it does not name is refused, and so is every host once the day has passed.
+- A host in scope is attacked at 10 requests a second (the file can set 1 to 50), and only read
+  unless the file has `write = true`. The pace holds for the crawl, the web scan, the API attack
+  and the pentest agent.
+- Every report made under a scope prints the permission: who, the reference, the hosts, the day.
+
 ### A report to hand to someone else
 
 - The written report (`markdown`, `html`) is laid out as a penetration test report: executive
