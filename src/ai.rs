@@ -453,7 +453,7 @@ pub fn brief(base: &str, write: bool, users: &[String]) -> String {
 The application's source code is in the current folder: read it to find routes, parameters and weak spots.
 
 Your only way to send requests to the application is this command, run in the shell:
-  bughunt probe METHOD /path [--header 'Name: value'] [--data 'body'] [--as USER]
+  bughunt-probe METHOD /path [--header 'Name: value'] [--data 'body'] [--as USER]
 It allows {methods}. Every request is recorded with a number (\"probe 7\"). You cannot use any other command to reach the network, and you must not try.
 {users}
 
@@ -485,7 +485,7 @@ fn agent_command(agent: &str, prompt: &str) -> Command {
                 "--permission-mode",
                 "default",
                 "--allowedTools",
-                "Bash(bughunt probe:*)",
+                "Bash(bughunt-probe:*)",
                 "Read",
                 "Grep",
                 "Glob",
@@ -493,8 +493,10 @@ fn agent_command(agent: &str, prompt: &str) -> Command {
             cmd.args(["--disallowedTools", "Write", "Edit", "NotebookEdit", "WebFetch", "WebSearch"]);
         }
         "copilot" => {
-            cmd.args(["-p", prompt, "--silent", "--no-ask-user", "--allow-tool", "shell(bughunt probe)"]);
-            cmd.args(["--deny-tool", "write", "--deny-tool", "url"]);
+            cmd.args(["-p", prompt, "--silent", "--no-ask-user", "--allow-tool", "shell(bughunt-probe)"]);
+            // Nothing else is allowed, and with no one to ask, what is not allowed is refused. Denying
+            // `url` as well refuses every shell command, the probe included.
+            cmd.args(["--deny-tool", "write"]);
         }
         "gemini" => {
             cmd.args([
@@ -505,10 +507,10 @@ fn agent_command(agent: &str, prompt: &str) -> Command {
                 "--approval-mode",
                 "default",
                 "--allowed-tools",
-                "run_shell_command(bughunt probe)",
+                "run_shell_command(bughunt-probe)",
             ]);
         }
-        // Codex: a read-only sandbox; bughunt probe is the one command it is told to use.
+        // Codex: a read-only sandbox; bughunt-probe is the one command it is told to use.
         _ => {
             cmd.args(["exec", "--sandbox", "read-only", "--skip-git-repo-check", prompt]);
         }
@@ -674,9 +676,8 @@ fn pentest(agent: &str, base: &str, repo: &Path, a: &Args, token: &str, out: &Pa
     write_private(&scope_file, &serde_json::to_string(&scope).map_err(|e| e.to_string())?)?;
     let names: Vec<String> = scope.users.keys().cloned().collect();
     let prompt = brief(base, a.write, &names);
-    let me = std::env::current_exe().map_err(|e| e.to_string())?;
     let mut cmd = agent_command(agent, &prompt);
-    let mut path = vec![me.parent().unwrap_or(Path::new(".")).to_path_buf()];
+    let mut path = vec![probe_command(out)?];
     path.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()));
     cmd.current_dir(repo)
         .env(SCOPE_ENV, &scope_file)
@@ -697,13 +698,49 @@ fn pentest(agent: &str, base: &str, repo: &Path, a: &Args, token: &str, out: &Pa
     }
     if !ran.ok {
         return Err(format!(
-            "{agent} stopped with an error (is it installed and signed in?); see {}",
+            "{agent} stopped with an error (is it installed and signed in?): {}; see {}",
+            last_line(&said),
             printed.display()
         ));
     }
     let text = final_text(agent, &said);
     let probes: Vec<Probe> = tools::read_lossy(&log).lines().filter_map(|l| serde_json::from_str(l).ok()).collect();
+    if probes.is_empty() {
+        // An agent that sent nothing tested nothing: that is not the same as finding nothing.
+        return Err(format!(
+            "{agent} sent no request to the app, so nothing was tested ({}); see {}",
+            last_line(&text),
+            printed.display()
+        ));
+    }
     Ok(Pentest { users: names, ..verify(&text, &probes) })
+}
+
+/// What the tool said last, to show why it stopped.
+fn last_line(said: &str) -> String {
+    let line = said
+        .lines()
+        .rev()
+        .map(str::trim)
+        .find(|l| !l.is_empty() && !l.starts_with("BUGHUNT-"))
+        .unwrap_or("it said nothing");
+    cut(&tools::printable(line), 200)
+}
+
+/// The probe under a name of its own, in a folder to put first on the agent's PATH. An AI tool
+/// allows a shell command by its name, so the one command the agent may run must not share its
+/// name with the rest of bughunt, which can run a repo's own code.
+fn probe_command(out: &Path) -> Result<PathBuf> {
+    use std::os::unix::fs::PermissionsExt;
+    let me = std::env::current_exe().map_err(|e| e.to_string())?;
+    let dir = out.join("bin");
+    fs::create_dir_all(&dir).map_err(|e| format!("could not create {}: {e}", dir.display()))?;
+    let file = dir.join("bughunt-probe");
+    let quoted = me.display().to_string().replace('\'', "'\\''");
+    fs::write(&file, format!("#!/bin/sh\nexec '{quoted}' probe \"$@\"\n"))
+        .and_then(|_| fs::set_permissions(&file, fs::Permissions::from_mode(0o755)))
+        .map_err(|e| format!("could not write {}: {e}", file.display()))?;
+    Ok(dir)
 }
 
 fn write_private(path: &Path, body: &str) -> Result<()> {

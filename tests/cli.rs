@@ -707,6 +707,7 @@ const FAKE_AGENT: &str = r#"#!/bin/sh
 dir=$(dirname "$0")/..
 printf '%s\n' "$@" > "$dir/agent-argv.txt"
 cp "$BUGHUNT_PROBE" "$dir/agent-scope.json"
+bughunt-probe GET x > "$dir/agent-probe.txt" 2>&1
 ls -l "$BUGHUNT_PROBE" | cut -c1-10 > "$dir/agent-scope.mode"
 pwd -P > "$dir/agent-cwd.txt"
 printf '%s' '{"result": "done\nBUGHUNT-FINDINGS\n[{\"title\": \"Made up\", \"severity\": \"high\", \"where\": \"GET /x\", \"probes\": [7]}]\nBUGHUNT-HELD\n[{\"what\": \"Also made up\", \"probes\": [8]}]"}'
@@ -737,15 +738,22 @@ fn audit_runs_the_pentest_agent_as_a_layer_with_the_users_to_test_against_each_o
     let o = s.bughunt(&[&audit[..], &app[..], &["--agent", "claude", "--agent-minutes", "1"]].concat());
     let text = out(&o);
     assert_eq!(code(&o), 1, "{}", err(&o));
-    assert!(text.contains("== Pentest agent (claude) =="), "{text}");
-    assert!(text.contains("2 users given (alice, bob): tested against each other"), "{text}");
-    // What the tool only says counts for nothing: no request was recorded.
-    assert!(text.contains("0 findings backed by recorded requests"), "{text}");
-    assert!(text.contains("1 claims left out, not backed by any recorded request: Made up"), "{text}");
-    assert!(!text.contains("Also made up") && !text.contains("secret-token"), "{text}");
+    // An agent that sent no request tested nothing, whatever it claims: that is never worded as clean.
+    assert!(
+        text.contains(
+            "== Pentest agent (claude) ==\ndid not run: claude sent no request to the app, so nothing was tested"
+        ),
+        "{text}"
+    );
+    assert!(!text.contains("Made up") && !text.contains("secret-token"), "{text}");
 
     let prompt = s.read("agent-argv.txt");
-    assert!(prompt.contains("--as: alice, bob") && prompt.contains("bughunt probe METHOD /path"), "{prompt}");
+    assert!(prompt.contains("--as: alice, bob") && prompt.contains("bughunt-probe METHOD /path"), "{prompt}");
+    assert!(prompt.contains("Bash(bughunt-probe:*)"), "the one command it may run has a name of its own: {prompt}");
+    assert_eq!(
+        s.read("agent-probe.txt"),
+        "bughunt probe: \"x\" is not a path on the app: give one such as /api/orders/1\n"
+    );
     assert!(prompt.contains("only GET, HEAD and OPTIONS"), "{prompt}");
     assert!(!prompt.contains("secret-token"), "the agent is given names, never the tokens: {prompt}");
     let scope = s.read("agent-scope.json");

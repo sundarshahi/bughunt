@@ -316,7 +316,7 @@ change. See [lab/README.md](lab/README.md) for what is planted where.
   carrying a fresh marker, judged by whether the answer obeys. An answer that writes an outside
   image link or raw HTML on request is rated high. bughunt does this itself: no AI tool, no cost.
 - **A pentest agent** (`--agent claude|codex|gemini|copilot|auto`): runs on your own subscription.
-  Its only way to reach the app is `bughunt probe`, which keeps to the address you gave, only reads
+  Its only way to reach the app is `bughunt-probe`, which keeps to the address you gave, only reads
   unless you say `--write`, and records every request. A finding the agent reports counts only when
   every request it cites was recorded; the rest are listed as unproven. If the tool declines the
   task, the report says so and the agent tests nothing.

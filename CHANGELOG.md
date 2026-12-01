@@ -13,6 +13,14 @@
 - The agent also reports the attacks it tried that the app held against. Each counts only with the
   recorded requests that show it, the same rule as for a finding.
 - The lab's agent (`bughunt lab --agent`) now runs as the lab's two customers.
+- **An agent that sends no request did not run.** Before, a tool that only read the code and
+  answered was reported as "0 findings", which reads as clean. Now the layer is marked as not run,
+  with the tool's last words, and nothing it claimed is counted.
+- The agent's one command is now `bughunt-probe`, a name of its own: an AI tool allows a shell
+  command by its name, and the rest of bughunt must stay out of the agent's reach. With Copilot
+  CLI the probe was refused outright before this; an extra "deny url" flag also refused every
+  shell command, and is gone (what is not allowed is still refused).
+- When an AI tool stops with an error, the report shows what it said last.
 
 ### Findings you have read
 

@@ -237,16 +237,21 @@ check cannot be talked out of its verdict.
 **The pentest agent** runs on whatever AI tool the user already has, so there is no new key or
 bill. An agent is creative and fallible, so it is confined and checked:
 
-- its tools are limited to reading the repo and one command, `bughunt probe`, which enforces the
+- its tools are limited to reading the repo and one command, `bughunt-probe` (the probe under a name of its own), which enforces the
   same guards as `api` and records every request with a number;
 - its findings must cite those numbers, and a finding citing a request that was never recorded is
   dropped as unproven: a model's claim is not evidence;
 - if the tool declines the task, that is reported as such, and nothing is retried around it;
-- it is given users by name (`--peer alice=FILE`), never their tokens: `bughunt probe --as alice`
+- it is given users by name (`--peer alice=FILE`), never their tokens: `bughunt-probe --as alice`
   adds the token, and takes it back out of every answer the agent sees;
 - its brief is ordered by where real holes are: one user reaching another's data first, then
   actions above a user's role, then no login, then injection. It must also say what it tried that
   held, with the same proof: an attack "tried" with no recorded request is dropped like a finding.
+
+An agent that sent no request tested nothing, whatever it wrote: the layer is reported as not
+run. In practice an AI tool may decline the task (a safety filter), ask for a folder to be trusted,
+or read the code and answer without sending anything. Each of those is "did not run", with the
+tool's own last words, never "no findings".
 
 `audit --agent` runs it as one more layer against the app at `--url` or `--web`, reading the repo
 being audited. Scanners find known patterns; who may do what is found by trying it as two people.
