@@ -430,7 +430,7 @@ fn references(metadata: &serde_json::Value) -> Vec<String> {
 }
 
 /// Rules that flag a credential written into the code.
-fn about_secrets(rule: &str) -> bool {
+pub(crate) fn about_secrets(rule: &str) -> bool {
     let r = rule.to_ascii_lowercase();
     r.contains("secret")
         || r.contains("api-key")
@@ -441,7 +441,7 @@ fn about_secrets(rule: &str) -> bool {
 }
 
 /// The code line with every quoted value and every long token replaced.
-fn mask(code: &str) -> String {
+pub(crate) fn mask(code: &str) -> String {
     let quoted = Regex::new(r#"(["'`])[^"'`]{4,}(["'`])"#).unwrap();
     let long = Regex::new(r"[A-Za-z0-9+/=_\-]{20,}").unwrap();
     let once = quoted.replace_all(code, "${1}REDACTED${2}");

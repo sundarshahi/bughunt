@@ -25,7 +25,7 @@ pub const TOP10: [Category; 10] = [
             22, 23, 36, 59, 61, 65, 200, 201, 219, 276, 281, 282, 283, 284, 285, 352, 359, 377, 379, 402, 424, 425,
             441, 497, 538, 540, 548, 552, 566, 601, 615, 639, 668, 732, 749, 862, 863, 918, 922, 1275,
         ],
-        tested_by: &["api", "web", "agent", "scan"],
+        tested_by: &["api", "web", "agent", "scan", "review"],
     },
     Category {
         id: "A02:2025",
@@ -64,7 +64,7 @@ pub const TOP10: [Category; 10] = [
             73, 183, 256, 266, 269, 286, 311, 312, 313, 316, 362, 382, 419, 434, 436, 444, 451, 454, 472, 501, 522,
             525, 539, 598, 602, 628, 642, 646, 653, 656, 657, 676, 693, 799, 807, 841, 1021, 1022, 1125,
         ],
-        tested_by: &["agent", "scan"],
+        tested_by: &["agent", "scan", "review"],
     },
     Category {
         id: "A07:2025",
@@ -73,7 +73,7 @@ pub const TOP10: [Category; 10] = [
             258, 259, 287, 288, 289, 290, 291, 293, 294, 295, 297, 298, 299, 300, 302, 303, 304, 305, 306, 307, 308,
             309, 346, 350, 384, 521, 613, 620, 640, 798, 940, 941, 1390, 1391, 1392, 1393,
         ],
-        tested_by: &["api", "secrets", "scan"],
+        tested_by: &["api", "secrets", "scan", "review"],
     },
     Category {
         id: "A08:2025",
@@ -180,6 +180,7 @@ pub fn layer_name(key: &str) -> &'static str {
         "api" => "API attack",
         "web" => "Web scan",
         "ai" => "AI tests",
+        "review" => "AI code review",
         "agent" => "Pentest agent",
         "fuzz" => "Fuzzing",
         _ => "Other",
@@ -198,6 +199,7 @@ pub fn method(key: &str) -> &'static str {
         "ai" => "The application's AI feature was sent known prompt-injection attacks, each carrying a fresh marker, and judged by whether the answer obeyed.",
         "agent" => "An AI pentest agent read the code and explored the running application. Every request it sent was recorded, and a finding counts only when it points at recorded requests.",
         "fuzz" => "The repository's own fuzz targets were run, feeding its parsers large numbers of generated inputs.",
+        "review" => "An AI tool read the source code for weaknesses in who may do what and in how input is handled. Each lead cites a line of code that was read back. None was tried against a running application.",
         _ => "",
     }
 }
@@ -362,6 +364,9 @@ pub fn kind(f: &Finding) -> (String, String) {
             f.message.split(" (found by an AI agent").next().unwrap_or(&f.message).trim().to_string(),
         ),
         "ai" => fixed("prompt-injection", "Prompt injection in the AI feature"),
+        "review" => {
+            (rule.to_string(), f.message.split(crate::ai::READ_NOT_TRIED).next().unwrap_or(&f.message).to_string())
+        }
         "web" => (rule.to_string(), own.map(str::to_string).unwrap_or_else(|| words(rule))),
         _ => match named {
             Some((n, name)) => (format!("cwe-{n}"), name.to_string()),

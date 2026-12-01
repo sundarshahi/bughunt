@@ -702,6 +702,133 @@ fn a_live_site_is_attacked_only_under_a_scope_file_slowly_and_read_only() {
     assert!(out(&o).contains("At most 3 requests a second, changes to data allowed."), "{}", out(&o));
 }
 
+/// An AI tool that sends nothing and claims a finding: what it was given is kept to look at.
+/// It also points at code: one line that says what it quotes, one that does not, one outside the repo.
+const FAKE_AGENT: &str = r##"#!/bin/sh
+dir=$(dirname "$0")/..
+printf '%s\n' "$@" > "$dir/agent-argv.txt"
+pwd -P > "$dir/agent-cwd.txt"
+if [ -n "$BUGHUNT_PROBE" ]; then
+  cp "$BUGHUNT_PROBE" "$dir/agent-scope.json"
+  ls -l "$BUGHUNT_PROBE" | cut -c1-10 > "$dir/agent-scope.mode"
+  bughunt-probe GET x > "$dir/agent-probe.txt" 2>&1
+fi
+cat <<'SAID'
+done
+BUGHUNT-FINDINGS
+[{"title": "Made up", "severity": "high", "where": "GET /x", "probes": [7]}]
+BUGHUNT-HELD
+[{"what": "Also made up", "probes": [8]}]
+BUGHUNT-LEADS
+[{"title": "Any order is readable by id", "severity": "critical", "file": "app/order.rb", "line": 3, "code": "Order.where(\"id = #{params[:id]}\")", "cwe": "CWE-639", "why": "No owner check.", "fix": "Scope it to the user."},
+ {"title": "Not there", "severity": "high", "file": "app/order.rb", "line": 2, "code": "User.find(params[:id])"},
+ {"title": "Outside", "severity": "high", "file": "../spec.json", "line": 1, "code": "{}{}"}]
+SAID
+"##;
+
+#[test]
+fn audit_runs_the_pentest_agent_as_a_layer_with_the_users_to_test_against_each_other() {
+    let s = Sandbox::new("agent");
+    s.tool("uvx", FAKE_UVX);
+    s.tool("claude", FAKE_AGENT);
+    s.write("alice.token", "alice-secret-token\n");
+    s.write("bob.token", "bob-secret-token\n");
+    let audit = ["audit", "repo", "--skip", "scan,deps,secrets,infra,fuzz"];
+    let o = s.bughunt(&[&audit[..], &["--chat", "/api/assistant"]].concat());
+    assert_eq!(code(&o), 2);
+    assert!(err(&o).contains("--chat tests the running app"), "{}", err(&o));
+
+    let app = [
+        "--url",
+        "http://localhost:3000",
+        "--spec",
+        "spec.json",
+        "--peer",
+        "alice=alice.token",
+        "--peer",
+        "bob=bob.token",
+    ];
+    let o = s.bughunt(&[&audit[..], &app[..], &["--agent", "claude", "--agent-minutes", "1"]].concat());
+    let text = out(&o);
+    assert_eq!(code(&o), 1, "{}", err(&o));
+    // An agent that sent no request tested nothing, whatever it claims: that is never worded as clean.
+    assert!(
+        text.contains(
+            "== Pentest agent (claude) ==\ndid not run: claude sent no request to the app, so nothing was tested"
+        ),
+        "{text}"
+    );
+    assert!(!text.contains("Made up") && !text.contains("secret-token"), "{text}");
+    // What it read in the code is kept apart, as leads, and only where the line says what it quotes.
+    assert!(
+        text.contains(
+            "== AI code review (claude) ==\n1 leads, each citing a line of code that was read back; none was tried"
+        ),
+        "{text}"
+    );
+
+    let prompt = s.read("agent-argv.txt");
+    assert!(prompt.contains("--as: alice, bob") && prompt.contains("bughunt-probe METHOD /path"), "{prompt}");
+    assert!(prompt.contains("Bash(bughunt-probe:*)"), "the one command it may run has a name of its own: {prompt}");
+    assert_eq!(
+        s.read("agent-probe.txt"),
+        "bughunt probe: \"x\" is not a path on the app: give one such as /api/orders/1\n"
+    );
+    assert!(prompt.contains("only GET, HEAD and OPTIONS"), "{prompt}");
+    assert!(!prompt.contains("secret-token"), "the agent is given names, never the tokens: {prompt}");
+    let scope = s.read("agent-scope.json");
+    assert!(scope.contains("alice-secret-token") && scope.contains("bob-secret-token"), "{scope}");
+    assert!(scope.contains("\"write\":false") && scope.contains("\"base\":\"http://localhost:3000\""), "{scope}");
+    assert_eq!(s.read("agent-scope.mode"), "-rw-------\n", "only this account can read the tokens");
+    assert!(!s.root.join("out/ai-localhost_3000/probe-scope.json").exists(), "removed after the run");
+    assert_eq!(
+        s.read("agent-cwd.txt").trim(),
+        s.root.join("repo").to_str().unwrap(),
+        "it reads the repo being audited"
+    );
+}
+
+#[test]
+fn an_ai_tool_reading_the_code_gives_leads_only_where_the_line_says_what_it_quotes() {
+    let s = Sandbox::new("review");
+    s.tool("claude", FAKE_AGENT);
+    // With no running app, `audit --agent` is the same reading, as one more layer.
+    for args in [
+        &["review", "repo", "--agent", "claude"][..],
+        &["audit", "repo", "--skip", "scan,deps,secrets,infra,fuzz", "--agent", "claude"][..],
+    ] {
+        let o = s.bughunt(args);
+        let text = out(&o);
+        assert_eq!(code(&o), 1, "{}", err(&o));
+        assert!(text.contains("1 leads, each citing a line of code that was read back; none was tried"), "{text}");
+        assert!(
+            text.contains("2 claims left out, the code they cite is not where they say: Not there; Outside"),
+            "{text}"
+        );
+        // The line is the one bughunt read, where it really is: the tool said line 3.
+        assert!(text.contains("app/order.rb:2  | Order.where(\"id = #{params[:id]}\")"), "{text}");
+        assert!(text.contains("HIGH") && !text.contains("CRIT"), "what a tool says it read is never critical: {text}");
+        let argv = s.read("agent-argv.txt");
+        assert!(argv.contains("do not run anything") && !argv.contains("bughunt-probe"), "{argv}");
+        assert!(argv.ends_with("WebSearch\nBash\n"), "it may read, and nothing else: {argv}");
+    }
+    let o = s.bughunt(&["review", "repo", "--agent", "claude", "--format", "markdown"]);
+    let md = out(&o);
+    assert!(md.contains("Any order is readable by id") && md.contains("To verify"), "{md}");
+    assert!(md.contains("A01:2025 Broken Access Control") && md.contains("**AI code review.**"), "{md}");
+    assert!(md.contains("Every finding here comes from reading the code and was not reproduced"), "{md}");
+
+    // A tool that does not answer in the form asked read nothing that counts.
+    s.tool("claude", "#!/bin/sh\necho 'Looks fine to me.'\n");
+    let o = s.bughunt(&["review", "repo", "--agent", "claude"]);
+    assert_eq!(code(&o), 2);
+    assert!(
+        out(&o).contains("did not run: claude did not answer in the form asked (Looks fine to me.)"),
+        "{}",
+        out(&o)
+    );
+}
+
 const FAKE_BROWSER: &str = r#"#!/bin/sh
 dir=$(dirname "$0")/..
 printf '%s\n' "$@" > "$dir/browser-argv.txt"

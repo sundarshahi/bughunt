@@ -413,7 +413,7 @@ fn check_extra(extra: &[String]) -> Result<()> {
 }
 
 /// `--peer alice=alice.token`: each user's name and token.
-fn read_peers(given: &[String]) -> Result<Vec<(String, String)>> {
+pub(crate) fn read_peers(given: &[String]) -> Result<Vec<(String, String)>> {
     if given.len() == 1 {
         return Err("--peer needs at least two users: the check is whether one can read the other's data".into());
     }

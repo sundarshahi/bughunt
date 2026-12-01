@@ -2,6 +2,32 @@
 
 ## Unreleased
 
+### The pentest agent tests users against each other, and is a layer of `audit`
+
+- **`--peer NAME=TOKEN_FILE`** for `bughunt ai`: two or more users for the agent. It tests whether
+  one can reach what belongs to another first, then actions above a user's role, then routes with
+  no login, then injection. It knows the users by name only; the tokens never reach it.
+- **`bughunt audit --agent TOOL`** (with `--url` or `--web`) runs the agent as one more layer,
+  reading the repo being audited, with the same `--peer` users the API layer tests. `--chat PATH`
+  adds the prompt-injection tests, `--agent-minutes` sets its time.
+- The agent also reports the attacks it tried that the app held against. Each counts only with the
+  recorded requests that show it, the same rule as for a finding.
+- The lab's agent (`bughunt lab --agent`) now runs as the lab's two customers.
+- **`bughunt review REPO`**: your own AI tool reads the code for weaknesses in who may do what.
+  Nothing is run and nothing is sent. Each lead must name a file, a line and the text of that
+  line; bughunt reads the file itself and drops a lead whose line does not say what it quotes.
+  Leads are marked "to verify", are never rated critical, and a secret one points at is not shown.
+  `audit --agent` with no running app does the same reading as one more layer, and the pentest
+  agent reports such leads for what it read and could not confirm with a request.
+- **An agent that sends no request did not run.** Before, a tool that only read the code and
+  answered was reported as "0 findings", which reads as clean. Now the layer is marked as not run,
+  with the tool's last words, and nothing it claimed is counted.
+- The agent's one command is now `bughunt-probe`, a name of its own: an AI tool allows a shell
+  command by its name, and the rest of bughunt must stay out of the agent's reach. With Copilot
+  CLI the probe was refused outright before this; an extra "deny url" flag also refused every
+  shell command, and is gone (what is not allowed is still refused).
+- When an AI tool stops with an error, the report shows what it said last.
+
 ### Findings you have read
 
 - **`bughunt report --reviewed FILE`**: a file of decisions, each naming findings (by layer, rule,

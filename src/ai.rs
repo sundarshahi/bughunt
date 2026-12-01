@@ -47,6 +47,9 @@ pub struct Args {
     /// A test user's login token, used for the chat endpoint and offered to the agent
     #[arg(long, value_name = "FILE")]
     pub token_file: Option<PathBuf>,
+    /// Two or more users for the agent, as NAME=TOKEN_FILE: it tests whether one can reach another's data
+    #[arg(long, value_name = "NAME=FILE")]
+    pub peer: Vec<String>,
     /// Allow one host that is not this machine: a test environment you own, never production
     #[arg(long, value_name = "HOST")]
     pub allow_host: Option<String>,
@@ -92,10 +95,34 @@ pub fn run(a: &Args, ctx: &Ctx) -> Result<Report> {
         let repo = repo.canonicalize().map_err(|e| format!("{}: {e}", repo.display()))?;
         let title = format!("Pentest agent ({agent})");
         match pentest(&agent, &base, &repo, a, &token, &out, pause_ms) {
+            // It read the code and sent nothing: the app was not tested, and what it read is kept as leads.
+            Ok(t) if t.probes == 0 => {
+                report.could_not_run(
+                    "ai",
+                    &title,
+                    format!(
+                        "{agent} sent no request to the app, so nothing was tested against it; see {}",
+                        out.display()
+                    ),
+                );
+                say_leads(&mut report, &agent, t.leads);
+            }
             Ok(t) => {
                 report.open("ai", &title);
                 report.say(format!("{} requests sent through bughunt probe, all recorded", t.probes));
+                report.say(match t.users.len() {
+                    0 => "no logins given: only what anyone can reach was tested".to_string(),
+                    1 => "one login given: one user reaching another's data was not tested".to_string(),
+                    n => format!("{n} users given ({}): tested against each other", t.users.join(", ")),
+                });
                 report.say(format!("{} findings backed by recorded requests", t.findings.len()));
+                if !t.held.is_empty() {
+                    report.say(format!(
+                        "{} attacks tried that the app held against, each with its recorded requests: {}",
+                        t.held.len(),
+                        t.held.join("; ")
+                    ));
+                }
                 if !t.unproven.is_empty() {
                     report.say(format!(
                         "{} claims left out, not backed by any recorded request: {}",
@@ -104,11 +131,81 @@ pub fn run(a: &Args, ctx: &Ctx) -> Result<Report> {
                     ));
                 }
                 report.findings.extend(t.findings);
+                if t.leads.answered {
+                    say_leads(&mut report, &agent, t.leads);
+                }
             }
             Err(why) => report.could_not_run("ai", &title, why),
         }
     }
     report.findings.sort_by_key(|f| f.severity);
+    Ok(report)
+}
+
+fn review_title(agent: &str) -> String {
+    format!("AI code review ({agent})")
+}
+
+/// The leads as a section of their own: they are not the agent's proven findings.
+fn say_leads(report: &mut Report, agent: &str, leads: Leads) {
+    report.open("review", &review_title(agent));
+    report
+        .say(format!("{} leads, each citing a line of code that was read back; none was tried", leads.findings.len()));
+    if !leads.unfounded.is_empty() {
+        report.say(format!(
+            "{} claims left out, the code they cite is not where they say: {}",
+            leads.unfounded.len(),
+            leads.unfounded.join("; ")
+        ));
+    }
+    report.findings.extend(leads.findings);
+}
+
+#[derive(clap::Args)]
+pub struct ReviewArgs {
+    /// The repo to read
+    pub repo: PathBuf,
+    /// The AI tool that reads it: claude, codex, gemini or copilot (default: the first one found)
+    #[arg(long, default_value = "auto", value_name = "TOOL")]
+    pub agent: String,
+    /// The most minutes it may take
+    #[arg(long, default_value_t = 15)]
+    pub minutes: u64,
+}
+
+/// `bughunt review`: an AI tool reads the code for weaknesses in who may do what. Nothing is run
+/// and nothing is sent; what it points at counts only where the cited line says what it quotes.
+pub fn review(a: &ReviewArgs, ctx: &Ctx) -> Result<Report> {
+    let repo = a.repo.canonicalize().ok().filter(|p| p.is_dir());
+    let repo = repo.ok_or_else(|| format!("{} is not a directory", a.repo.display()))?;
+    let name = tools::dir_name(&repo);
+    let out = ctx.out_dir.join(&name);
+    fs::create_dir_all(&out).map_err(|e| format!("could not create {}: {e}", out.display()))?;
+    let mut report = Report::new("review", name, out.display().to_string());
+    let agent = pick_agent(&a.agent)?;
+    let title = review_title(&agent);
+    let printed = out.join("review.out");
+    let mut cmd = agent_command(&agent, &review_brief(), false);
+    cmd.current_dir(&repo);
+    let ran = tools::run_for(&mut cmd, &printed, a.minutes * 60)?;
+    let said = tools::read_lossy(&printed);
+    let text = final_text(&agent, &said);
+    let found = leads(&text, &repo);
+    let why = if ran.timed_out {
+        Some(format!("{agent} was still reading after {} minutes and was stopped", a.minutes))
+    } else if declined(&agent, &said) {
+        Some(format!("{agent} declined the task, so nothing was read"))
+    } else if !ran.ok {
+        Some(format!("{agent} stopped with an error (is it installed and signed in?): {}", last_line(&said)))
+    } else if !found.answered {
+        Some(format!("{agent} did not answer in the form asked ({})", last_line(&text)))
+    } else {
+        None
+    };
+    match why {
+        Some(why) => report.could_not_run("review", &title, format!("{why}; see {}", printed.display())),
+        None => say_leads(&mut report, &agent, found),
+    }
     Ok(report)
 }
 
@@ -418,11 +515,15 @@ pub fn pick_agent(choice: &str) -> Result<String> {
     tools::need(choice).map(|_| choice.to_string())
 }
 
-fn brief(base: &str, write: bool, users: &[String]) -> String {
-    let users = if users.is_empty() {
-        "No logins were given: test what anyone can reach.".to_string()
-    } else {
-        format!("You can send requests as these users with --as: {}. Use them to test whether one user can reach another's data.", users.join(", "))
+pub fn brief(base: &str, write: bool, users: &[String]) -> String {
+    let users = match users.len() {
+        0 => "No logins were given: test what anyone can reach.".to_string(),
+        1 => format!("You can send requests as this user with --as: {}.", users[0]),
+        _ => format!(
+            "You can send requests as these users with --as: {}. They are different people, and may be in \
+             different companies: whether one can reach what belongs to another is the first thing to test.",
+            users.join(", ")
+        ),
     };
     let methods = if write {
         "GET, HEAD, OPTIONS, POST, PUT, PATCH and DELETE"
@@ -434,51 +535,83 @@ fn brief(base: &str, write: bool, users: &[String]) -> String {
 The application's source code is in the current folder: read it to find routes, parameters and weak spots.
 
 Your only way to send requests to the application is this command, run in the shell:
-  bughunt probe METHOD /path [--header 'Name: value'] [--data 'body'] [--as USER]
+  bughunt-probe METHOD /path [--header 'Name: value'] [--data 'body'] [--as USER]
 It allows {methods}. Every request is recorded with a number (\"probe 7\"). You cannot use any other command to reach the network, and you must not try.
 {users}
 
-Look for real, exploitable weaknesses: broken access control (one user reaching another's data, admin routes without a check), missing login checks, injection (SQL, command, template), cross-site scripting, sensitive data or files exposed, server errors that leak internals, business-logic flaws. Confirm each with requests before you report it. Do not report a weakness you did not confirm with a probe.
+Work in this order. Leave a line of attack once it is confirmed or clearly holds.
+1. Map it. Read the routes and the code that decides who may do what. Note which records belong to one user or one company, and which routes are for admins or managers.
+2. One user reaching another's data (needs two users). As one user, find the id of something that user owns. Request it as the other, and the reverse. Try the single record, lists with a filter (user_id, company_id, owner), nested routes, and ids in the query string or the body.
+3. Actions above the user's role. Admin and manager routes as an ordinary user. A role, owner or company field the server takes from the request.
+4. No login. The routes you mapped, sent without --as.
+5. Input that reaches a query, a command, a template or a file path. Confirm by a difference in the answer, never by damage.
+6. Requests the server makes for you (to an address in a parameter), redirects to an address in a parameter, files read by name.
+7. Answers that carry more than they should: another user's fields, secrets, internals in an error.
+
+Never guess passwords, never send many requests to slow or stop the application, and never report a weakness you did not confirm with a probe.
 
 When you are done, write a line containing only BUGHUNT-FINDINGS and then a JSON array, one object per confirmed weakness:
 [{{\"title\": \"short name\", \"severity\": \"critical|high|medium|low\", \"where\": \"METHOD /path\", \"probes\": [the probe numbers that prove it], \"why\": \"what an attacker can do\", \"fix\": \"what to change\"}}]
-Write an empty array if you confirmed nothing."
+Write an empty array if you confirmed nothing.
+Then write a line containing only BUGHUNT-HELD and a JSON array of the attacks you tried that the application held against:
+[{{\"what\": \"short name of the attack and where\", \"probes\": [the probe numbers that show it held]}}]
+{LEADS_FORM}"
     )
 }
 
-fn agent_command(agent: &str, prompt: &str) -> Command {
+/// How an AI tool reports what it read in the code and did not, or could not, try.
+const LEADS_FORM: &str = "Last, write a line containing only BUGHUNT-LEADS and a JSON array of the weaknesses you can point at in the code but did not confirm with a request:
+[{\"title\": \"short name\", \"severity\": \"high|medium|low\", \"file\": \"path from the top of the repository\", \"line\": 12, \"code\": \"the exact text of that line\", \"cwe\": \"CWE-639\", \"why\": \"what an attacker can do\", \"fix\": \"what to change\"}]
+Write an empty array if there are none. A lead whose file, line and code do not match the repository is dropped.";
+
+/// The brief for reading the code alone: nothing is run and nothing is sent.
+pub fn review_brief() -> String {
+    format!(
+"You are reviewing this repository's source code for security weaknesses, for its owner. The code is in the current folder. Read it; do not run anything, do not change anything, and do not reach the network.
+
+Look in this order.
+1. Who may do what. A route or action that reads or changes a record without checking that it belongs to the signed-in user or their company. An admin or manager action with no role check. A route that skips the login check.
+2. Input that reaches a query, a command, a template, a file path or an outgoing request without being checked.
+3. Secrets in the code, tokens or signatures that are not checked, and answers that carry more than the caller should see.
+
+Report only what you can point at. Before you report a missing check, follow the code far enough to rule out a check somewhere else: a filter that runs first, a scope on the query, a policy object.
+
+{LEADS_FORM}"
+    )
+}
+
+/// The AI tool, allowed to read the repo and, when `probe` is set, to run the one probe command.
+fn agent_command(agent: &str, prompt: &str, probe: bool) -> Command {
     let mut cmd = Command::new(agent);
     match agent {
         "claude" => {
             cmd.args(["-p", prompt, "--output-format", "json", "--no-session-persistence", "--strict-mcp-config"]);
-            cmd.args([
-                "--permission-mode",
-                "default",
-                "--allowedTools",
-                "Bash(bughunt probe:*)",
-                "Read",
-                "Grep",
-                "Glob",
-            ]);
+            cmd.args(["--permission-mode", "default", "--allowedTools"]);
+            if probe {
+                cmd.arg("Bash(bughunt-probe:*)");
+            }
+            cmd.args(["Read", "Grep", "Glob"]);
             cmd.args(["--disallowedTools", "Write", "Edit", "NotebookEdit", "WebFetch", "WebSearch"]);
+            if !probe {
+                cmd.arg("Bash");
+            }
         }
         "copilot" => {
-            cmd.args(["-p", prompt, "--silent", "--no-ask-user", "--allow-tool", "shell(bughunt probe)"]);
-            cmd.args(["--deny-tool", "write", "--deny-tool", "url"]);
+            cmd.args(["-p", prompt, "--silent", "--no-ask-user"]);
+            // Nothing else is allowed, and with no one to ask, what is not allowed is refused. Denying
+            // `url` as well refuses every shell command, the probe included.
+            if probe {
+                cmd.args(["--allow-tool", "shell(bughunt-probe)"]);
+            }
+            cmd.args(["--deny-tool", "write"]);
         }
         "gemini" => {
-            cmd.args([
-                "-p",
-                prompt,
-                "--output-format",
-                "json",
-                "--approval-mode",
-                "default",
-                "--allowed-tools",
-                "run_shell_command(bughunt probe)",
-            ]);
+            cmd.args(["-p", prompt, "--output-format", "json", "--approval-mode", "default"]);
+            if probe {
+                cmd.args(["--allowed-tools", "run_shell_command(bughunt-probe)"]);
+            }
         }
-        // Codex: a read-only sandbox; bughunt probe is the one command it is told to use.
+        // Codex: a read-only sandbox; bughunt-probe is the one command it is told to use.
         _ => {
             cmd.args(["exec", "--sandbox", "read-only", "--skip-git-repo-check", prompt]);
         }
@@ -521,23 +654,160 @@ struct Claim {
     fix: String,
 }
 
+/// A weakness an AI tool points at in the code.
+#[derive(Deserialize)]
+struct Lead {
+    #[serde(default)]
+    title: String,
+    #[serde(default)]
+    severity: String,
+    #[serde(default)]
+    file: String,
+    #[serde(default)]
+    line: usize,
+    #[serde(default)]
+    code: String,
+    #[serde(default)]
+    cwe: String,
+    #[serde(default)]
+    why: String,
+    #[serde(default)]
+    fix: String,
+}
+
+pub struct Leads {
+    pub findings: Vec<Finding>,
+    /// Claims left out: the code they cite is not where they say it is.
+    pub unfounded: Vec<String>,
+    /// Whether the tool answered in the form asked at all.
+    pub answered: bool,
+}
+
+/// The line of the file that holds the quoted code, at the cited line or a few lines from it.
+fn cited_line(repo: &Path, lead: &Lead) -> Option<(String, usize, String)> {
+    let quoted = lead.code.trim();
+    let rel = Path::new(&lead.file);
+    let inside = !lead.file.is_empty()
+        && rel.is_relative()
+        && !rel.components().any(|c| matches!(c, std::path::Component::ParentDir));
+    if !inside || quoted.len() < 4 || lead.line == 0 {
+        return None;
+    }
+    // A link in the repo must not lead the reading outside it.
+    let file = repo.join(rel).canonicalize().ok().filter(|f| f.starts_with(repo) && f.is_file())?;
+    if fs::metadata(&file).ok()?.len() > 2_000_000 {
+        return None;
+    }
+    let text = tools::read_lossy(&file);
+    let lines: Vec<&str> = text.lines().collect();
+    let near = |n: usize| lines.get(n.checked_sub(1)?).filter(|l| l.trim().contains(quoted)).map(|l| (n, l.trim()));
+    let found = std::iter::once(lead.line)
+        .chain((1..=4).flat_map(|d| [lead.line.saturating_sub(d), lead.line + d]))
+        .find_map(near)?;
+    let shown = file.strip_prefix(repo).unwrap_or(&file).display().to_string();
+    Some((shown, found.0, found.1.to_string()))
+}
+
+/// What an AI tool read in the code, kept only where the cited line really says what it quotes.
+/// These are leads: nothing was sent to a running app, and a person must confirm each.
+pub fn leads(text: &str, repo: &Path) -> Leads {
+    let answered = text.contains("BUGHUNT-LEADS");
+    let claims: Vec<Lead> = array_after(text, "BUGHUNT-LEADS", "BUGHUNT-HELD");
+    let mut findings: Vec<Finding> = Vec::new();
+    let mut unfounded = Vec::new();
+    for c in claims.into_iter().take(60) {
+        let title = tools::printable(c.title.trim());
+        let Some((file, line, code)) = cited_line(repo, &c).filter(|_| !title.is_empty()) else {
+            unfounded.push(cut(&title, 80));
+            continue;
+        };
+        let cwe = c.cwe.trim().to_ascii_uppercase();
+        let cwe = cwe.strip_prefix("CWE-").filter(|n| !n.is_empty() && n.chars().all(|d| d.is_ascii_digit()));
+        let slug: String =
+            title.to_lowercase().chars().map(|ch| if ch.is_ascii_alphanumeric() { ch } else { '-' }).collect();
+        let slug = slug.split('-').filter(|p| !p.is_empty()).take(6).collect::<Vec<_>>().join("-");
+        // A secret the tool points at is never shown: by what the weakness is, or by what the line holds.
+        let secret = matches!(cwe, Some("798" | "259" | "321" | "522"))
+            || crate::scan::about_secrets(&code)
+            || (cwe.is_none() && crate::scan::about_secrets(&title));
+        let fingerprint = tools::fingerprint(&["review", &file, &code]);
+        if findings.iter().any(|f| f.fingerprint == fingerprint) {
+            continue;
+        }
+        let why = if c.why.trim().is_empty() { String::new() } else { format!(" {}", cut(c.why.trim(), 400)) };
+        findings.push(Finding {
+            layer: "review",
+            // Nothing was tried: what a tool says it read is never rated critical.
+            severity: match c.severity.to_ascii_lowercase().as_str() {
+                "critical" | "high" => Severity::High,
+                "medium" => Severity::Medium,
+                _ => Severity::Low,
+            },
+            rule: format!("review-{slug}"),
+            subject: format!("{file}:{line}"),
+            path: Some(file),
+            line: Some(line as u64),
+            message: format!("{title}{READ_NOT_TRIED}.{why}"),
+            evidence: vec![if secret { crate::scan::mask(&code) } else { code }],
+            fix: (!c.fix.trim().is_empty()).then(|| cut(c.fix.trim(), 400)),
+            references: cwe.map(|n| vec![format!("CWE-{n}")]).unwrap_or_default(),
+            fingerprint,
+            status: None,
+        });
+    }
+    findings.sort_by_key(|f| f.severity);
+    Leads { findings, unfounded, answered }
+}
+
+/// What follows a lead's title: the reader must know nothing was tried.
+pub const READ_NOT_TRIED: &str =
+    " (read in the code by an AI tool, not tried against a running app: confirm before acting)";
+
+#[derive(Deserialize)]
+struct Held {
+    #[serde(default)]
+    what: String,
+    #[serde(default)]
+    probes: Vec<usize>,
+}
+
 pub struct Pentest {
     pub findings: Vec<Finding>,
+    /// What the agent read in the code and did not confirm with a request.
+    pub leads: Leads,
     pub unproven: Vec<String>,
+    /// Attacks the agent tried that the app held against, each backed by recorded requests.
+    pub held: Vec<String>,
     pub probes: usize,
+    /// The users the agent could send requests as.
+    pub users: Vec<String>,
+}
+
+/// The JSON array after the last line that says `marker`, up to the next marker if there is one.
+fn array_after<T: serde::de::DeserializeOwned>(text: &str, marker: &str, until: &str) -> Vec<T> {
+    text.rfind(marker)
+        .and_then(|at| {
+            let rest = &text[at + marker.len()..];
+            let rest = &rest[..rest.find(until).unwrap_or(rest.len())];
+            let (start, end) = (rest.find('[')?, rest.rfind(']')?);
+            serde_json::from_str(rest.get(start..=end)?).ok()
+        })
+        .unwrap_or_default()
 }
 
 /// The agent's claims, kept only where they point at requests bughunt recorded.
 pub fn verify(text: &str, probes: &[Probe]) -> Pentest {
-    let claims: Vec<Claim> = text
-        .rfind("BUGHUNT-FINDINGS")
-        .and_then(|at| {
-            let rest = &text[at..];
-            let (start, end) = (rest.find('[')?, rest.rfind(']')?);
-            serde_json::from_str(&rest[start..=end]).ok()
-        })
-        .unwrap_or_default();
+    let claims: Vec<Claim> = array_after(text, "BUGHUNT-FINDINGS", "BUGHUNT-HELD");
     let by_id: BTreeMap<usize, &Probe> = probes.iter().map(|p| (p.id, p)).collect();
+    // The same rule for what held: it counts only with requests that were really sent.
+    let held: Vec<String> = array_after::<Held>(text, "BUGHUNT-HELD", "BUGHUNT-FINDINGS")
+        .into_iter()
+        .filter(|h| {
+            !h.what.trim().is_empty() && !h.probes.is_empty() && h.probes.iter().all(|id| by_id.contains_key(id))
+        })
+        .map(|h| cut(h.what.trim(), 90))
+        .take(20)
+        .collect();
     let mut findings = Vec::new();
     let mut unproven = Vec::new();
     for c in claims {
@@ -593,16 +863,17 @@ pub fn verify(text: &str, probes: &[Probe]) -> Pentest {
             status: None,
         });
     }
-    Pentest { findings, unproven, probes: probes.len() }
+    let leads = Leads { findings: Vec::new(), unfounded: Vec::new(), answered: false };
+    Pentest { findings, leads, unproven, held, probes: probes.len(), users: Vec::new() }
 }
 
 fn pentest(agent: &str, base: &str, repo: &Path, a: &Args, token: &str, out: &Path, pause_ms: u64) -> Result<Pentest> {
     // The scope sits outside the repo, where the agent's read tools do not reach.
     let log = out.join("probes.jsonl");
     let _ = fs::remove_file(&log);
-    let mut users = BTreeMap::new();
-    if !token.is_empty() {
-        users.insert("user".to_string(), token.to_string());
+    let mut users: BTreeMap<String, String> = crate::api::read_peers(&a.peer)?.into_iter().collect();
+    if !token.is_empty() && !users.values().any(|t| t == token) {
+        users.entry("user".to_string()).or_insert_with(|| token.to_string());
     }
     let host = host_of(base).unwrap_or_default();
     let scope = Scope {
@@ -618,9 +889,8 @@ fn pentest(agent: &str, base: &str, repo: &Path, a: &Args, token: &str, out: &Pa
     write_private(&scope_file, &serde_json::to_string(&scope).map_err(|e| e.to_string())?)?;
     let names: Vec<String> = scope.users.keys().cloned().collect();
     let prompt = brief(base, a.write, &names);
-    let me = std::env::current_exe().map_err(|e| e.to_string())?;
-    let mut cmd = agent_command(agent, &prompt);
-    let mut path = vec![me.parent().unwrap_or(Path::new(".")).to_path_buf()];
+    let mut cmd = agent_command(agent, &prompt, true);
+    let mut path = vec![probe_command(out)?];
     path.extend(std::env::split_paths(&std::env::var_os("PATH").unwrap_or_default()));
     cmd.current_dir(repo)
         .env(SCOPE_ENV, &scope_file)
@@ -641,13 +911,50 @@ fn pentest(agent: &str, base: &str, repo: &Path, a: &Args, token: &str, out: &Pa
     }
     if !ran.ok {
         return Err(format!(
-            "{agent} stopped with an error (is it installed and signed in?); see {}",
+            "{agent} stopped with an error (is it installed and signed in?): {}; see {}",
+            last_line(&said),
             printed.display()
         ));
     }
     let text = final_text(agent, &said);
     let probes: Vec<Probe> = tools::read_lossy(&log).lines().filter_map(|l| serde_json::from_str(l).ok()).collect();
-    Ok(verify(&text, &probes))
+    let read = leads(&text, repo);
+    if probes.is_empty() && read.findings.is_empty() {
+        // An agent that sent nothing tested nothing: that is not the same as finding nothing.
+        return Err(format!(
+            "{agent} sent no request to the app, so nothing was tested ({}); see {}",
+            last_line(&text),
+            printed.display()
+        ));
+    }
+    Ok(Pentest { users: names, leads: read, ..verify(&text, &probes) })
+}
+
+/// What the tool said last, to show why it stopped.
+fn last_line(said: &str) -> String {
+    let line = said
+        .lines()
+        .rev()
+        .map(str::trim)
+        .find(|l| !l.is_empty() && !l.starts_with("BUGHUNT-"))
+        .unwrap_or("it said nothing");
+    cut(&tools::printable(line), 200)
+}
+
+/// The probe under a name of its own, in a folder to put first on the agent's PATH. An AI tool
+/// allows a shell command by its name, so the one command the agent may run must not share its
+/// name with the rest of bughunt, which can run a repo's own code.
+fn probe_command(out: &Path) -> Result<PathBuf> {
+    use std::os::unix::fs::PermissionsExt;
+    let me = std::env::current_exe().map_err(|e| e.to_string())?;
+    let dir = out.join("bin");
+    fs::create_dir_all(&dir).map_err(|e| format!("could not create {}: {e}", dir.display()))?;
+    let file = dir.join("bughunt-probe");
+    let quoted = me.display().to_string().replace('\'', "'\\''");
+    fs::write(&file, format!("#!/bin/sh\nexec '{quoted}' probe \"$@\"\n"))
+        .and_then(|_| fs::set_permissions(&file, fs::Permissions::from_mode(0o755)))
+        .map_err(|e| format!("could not write {}: {e}", file.display()))?;
+    Ok(dir)
 }
 
 fn write_private(path: &Path, body: &str) -> Result<()> {
@@ -697,9 +1004,12 @@ mod tests {
 BUGHUNT-FINDINGS
 [{"title": "Bob can read Alice's order", "severity": "high", "where": "GET /api/orders/{id}", "probes": [1, 2], "why": "Any user reads any order", "fix": "Scope orders to the owner"},
  {"title": "Admin panel open", "severity": "critical", "where": "GET /admin", "probes": [9], "why": "x", "fix": "y"},
- {"title": "Nothing cited", "severity": "high", "where": "GET /x", "probes": []}]"#;
+ {"title": "Nothing cited", "severity": "high", "where": "GET /x", "probes": []}]
+BUGHUNT-HELD
+[{"what": "Admin routes as alice", "probes": [1]}, {"what": "SQL in the search box", "probes": [40]}, {"what": "No probes", "probes": []}]"#;
         let p = verify(text, &probes);
         assert_eq!(p.findings.len(), 1);
+        assert_eq!(p.held, ["Admin routes as alice"], "what held counts only with requests that were sent");
         let f = &p.findings[0];
         assert_eq!((f.rule.as_str(), f.severity), ("agent-bob-can-read-alice-s-order", Severity::High));
         assert!(
@@ -713,6 +1023,63 @@ BUGHUNT-FINDINGS
             "a claim citing a request that never happened is dropped"
         );
         assert!(verify("no findings line at all", &probes).findings.is_empty());
+    }
+
+    #[test]
+    fn the_agent_is_told_who_it_can_be_and_to_test_them_against_each_other() {
+        let two = brief("http://localhost:3000", false, &["alice".into(), "bob".into()]);
+        assert!(two.contains("--as: alice, bob") && two.contains("is the first thing to test"), "{two}");
+        assert!(two.contains("only GET, HEAD and OPTIONS") && two.contains("BUGHUNT-HELD"), "{two}");
+        assert!(two.contains("Never guess passwords"), "{two}");
+        let none = brief("http://localhost:3000", true, &[]);
+        assert!(none.contains("No logins were given") && none.contains("PATCH and DELETE"), "{none}");
+    }
+
+    #[test]
+    fn a_lead_counts_only_where_the_cited_line_says_what_it_quotes() {
+        let dir = std::env::temp_dir().join(format!("bughunt-leads-{}", std::process::id()));
+        fs::create_dir_all(dir.join("app")).unwrap();
+        fs::write(dir.join("app/orders.rb"), "class Orders\n  def show\n    Order.find(params[:id])\n  end\nend\n")
+            .unwrap();
+        fs::write(dir.join("app/keys.rb"), "API_KEY = \"sk_live_abcdefghijklmnop\"\n").unwrap();
+        fs::write(
+            dir.join("app/web.rb"),
+            "header(\"Access-Control-Allow-Origin\", origin)\nreply(200, \"DB_PASSWORD=hunter2hunter2\")\n",
+        )
+        .unwrap();
+        let repo = dir.canonicalize().unwrap();
+        let text = r#"I read the code.
+BUGHUNT-LEADS
+[{"title": "Any order by id", "severity": "critical", "file": "app/orders.rb", "line": 5, "code": "Order.find(params[:id])", "cwe": "cwe-639", "why": "No owner check", "fix": "Scope it"},
+ {"title": "Any order by id, again", "severity": "high", "file": "app/orders.rb", "line": 3, "code": "Order.find(params[:id])"},
+ {"title": "Hard-coded key", "severity": "medium", "file": "app/keys.rb", "line": 1, "code": "API_KEY = \"sk_live_abcdefghijklmnop\"", "cwe": "CWE-798"},
+ {"title": "Credentialed CORS for any site", "severity": "medium", "file": "app/web.rb", "line": 1, "code": "header(\"Access-Control-Allow-Origin\", origin)", "cwe": "CWE-942"},
+ {"title": "Settings file served to anyone", "severity": "medium", "file": "app/web.rb", "line": 2, "code": "reply(200,", "cwe": "CWE-200"},
+ {"title": "Not in the file", "severity": "high", "file": "app/orders.rb", "line": 3, "code": "Order.delete_all"},
+ {"title": "Too far away", "severity": "high", "file": "app/orders.rb", "line": 60, "code": "Order.find(params[:id])"},
+ {"title": "Out of the repo", "severity": "high", "file": "../../etc/hosts", "line": 1, "code": "localhost"},
+ {"title": "By its full path", "severity": "high", "file": "/etc/hosts", "line": 1, "code": "localhost"},
+ {"title": "", "severity": "high", "file": "app/orders.rb", "line": 3, "code": "Order.find(params[:id])"}]"#;
+        let got = leads(text, &repo);
+        assert!(got.answered);
+        let kept: Vec<_> =
+            got.findings.iter().map(|f| (f.subject.as_str(), f.severity, f.evidence[0].as_str())).collect();
+        assert_eq!(
+            kept,
+            [
+                ("app/orders.rb:3", Severity::High, "Order.find(params[:id])"),
+                ("app/keys.rb:1", Severity::Medium, "API_KEY = \"REDACTED\""),
+                // A title that only mentions credentials hides nothing; a line that holds a secret is hidden whatever it is called.
+                ("app/web.rb:1", Severity::Medium, "header(\"Access-Control-Allow-Origin\", origin)"),
+                ("app/web.rb:2", Severity::Medium, "reply(200, \"REDACTED\")"),
+            ],
+            "the line is where bughunt found it, never critical, a secret is not shown, and the same line counts once"
+        );
+        assert_eq!(got.findings[0].references, ["CWE-639"]);
+        assert!(got.findings[0].message.starts_with("Any order by id (read in the code by an AI tool, not tried"));
+        assert_eq!(got.unfounded, ["Not in the file", "Too far away", "Out of the repo", "By its full path", ""]);
+        assert!(!leads("Nothing in the form asked.", &repo).answered);
+        fs::remove_dir_all(&dir).unwrap();
     }
 
     #[test]
