@@ -73,7 +73,7 @@ fuzzer); `bughunt doctor` says which are missing and how to get them. You only n
 Type `bughunt` in a repo. It says what can run there and runs what you pick:
 
 ```
-~/code/shop                                                  bughunt 0.4.0
+~/code/shop                                                  bughunt 0.5.0
 
 bughunt · a full security check
 This folder is a git repo with Python, a Dockerfile and GitHub workflows.

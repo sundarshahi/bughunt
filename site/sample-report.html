@@ -20,7 +20,7 @@
 <dt>Version</dt><dd>1.0</dd>
 <dt>Classification</dt><dd>Confidential</dd>
 </dl>
-<p class="meta">Made with bughunt 0.4.0 · <code>report</code></p>
+<p class="meta">Made with bughunt 0.5.0 · <code>report</code></p>
 </header>
 <nav class="toc" aria-label="Contents">
 <h2>Contents</h2>
@@ -66,6 +66,7 @@
 </table>
 <h3>Limits of this assessment</h3>
 <ul>
+<li>The web scan was not signed in: pages and actions behind the login were not tested, nor was what one signed-in user can reach of another&#39;s.</li>
 <li>6 of the 29 findings come from reading the code and were not reproduced against a running application. A person must confirm each before it is treated as a vulnerability.</li>
 <li>The testing was automated. It does not prove that no other weakness exists: flaws in business rules, and in who may do what, are the kind automated tests miss most.</li>
 </ul>
@@ -789,13 +790,13 @@ on: pull_request_target</div></td></tr>
 <table>
 <thead><tr><th>Category</th><th>Tested</th><th>By</th><th>Not run</th><th class="n">Findings</th></tr></thead>
 <tbody>
-<tr><td>A01:2025 Broken Access Control</td><td>Partly tested</td><td>api attack, web scan, code scan</td><td>pentest agent</td><td class="n">3</td></tr>
+<tr><td>A01:2025 Broken Access Control</td><td>Partly tested</td><td>api attack, web scan, code scan</td><td>pentest agent, ai code review</td><td class="n">3</td></tr>
 <tr><td>A02:2025 Security Misconfiguration</td><td>Tested</td><td>configuration review, web scan, code scan</td><td>—</td><td class="n">5</td></tr>
 <tr><td>A03:2025 Software Supply Chain Failures</td><td>Tested</td><td>package check, configuration review</td><td>—</td><td class="n">5</td></tr>
 <tr><td>A04:2025 Cryptographic Failures</td><td>Tested</td><td>code scan</td><td>—</td><td class="n">0</td></tr>
 <tr><td>A05:2025 Injection</td><td>Tested</td><td>code scan, web scan, api attack, fuzzing</td><td>—</td><td class="n">7</td></tr>
-<tr><td>A06:2025 Insecure Design</td><td>Partly tested</td><td>code scan</td><td>pentest agent</td><td class="n">1</td></tr>
-<tr><td>A07:2025 Authentication Failures</td><td>Tested</td><td>api attack, secret search, code scan</td><td>—</td><td class="n">3</td></tr>
+<tr><td>A06:2025 Insecure Design</td><td>Partly tested</td><td>code scan</td><td>pentest agent, ai code review</td><td class="n">1</td></tr>
+<tr><td>A07:2025 Authentication Failures</td><td>Partly tested</td><td>api attack, secret search, code scan</td><td>ai code review</td><td class="n">3</td></tr>
 <tr><td>A08:2025 Software or Data Integrity Failures</td><td>Tested</td><td>configuration review, code scan</td><td>—</td><td class="n">0</td></tr>
 <tr><td>A09:2025 Security Logging and Alerting Failures</td><td>Tested</td><td>code scan</td><td>—</td><td class="n">0</td></tr>
 <tr><td>A10:2025 Mishandling of Exceptional Conditions</td><td>Tested</td><td>fuzzing, api attack</td><td>—</td><td class="n">2</td></tr>
