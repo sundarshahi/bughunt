@@ -57,8 +57,9 @@ pub struct Args {
     /// Allow one API host that is not this machine: a test environment you own, never production
     #[arg(long, value_name = "HOST", requires = "url")]
     pub allow_host: Option<String>,
-    /// Also run a pentest agent on your own AI tool (claude, codex, gemini, copilot or auto) against
-    /// the running app. It reads this repo, and tests the --peer users against each other
+    /// Also use your own AI tool (claude, codex, gemini, copilot or auto). With --url or --web it is a
+    /// pentest agent against the running app, testing the --peer users against each other. Without,
+    /// it reads this repo for weaknesses in who may do what
     #[arg(long, value_name = "TOOL")]
     pub agent: Option<String>,
     /// The most minutes the agent may take
@@ -80,10 +81,10 @@ pub fn run(a: &Args, ctx: &Ctx) -> Result<Report> {
             return Err(format!("--skip {layer}: choose from {}", LAYERS.join(", ")));
         }
     }
-    // The AI tests need the app running: its API address, or else its web address.
+    // The AI tests of the app need it running: its API address, or else its web address.
     let running = a.url.as_ref().or(a.web.as_ref());
-    if running.is_none() && (a.agent.is_some() || a.chat.is_some()) {
-        return Err("--agent and --chat test the running app: add --url (its API) or --web (its pages)".into());
+    if running.is_none() && a.chat.is_some() {
+        return Err("--chat tests the running app: add --url (its API) or --web (its pages)".into());
     }
     let skipped = |layer: &str| a.skip.iter().any(|s| s == layer);
     let name = tools::dir_name(&repo);
@@ -152,6 +153,10 @@ pub fn run(a: &Args, ctx: &Ctx) -> Result<Report> {
             allow_host: a.allow_host.clone(),
         };
         steps.push(("ai", "AI", Box::new(move || ai::run(&args, ctx))));
+    }
+    if let (None, Some(agent)) = (running, &a.agent) {
+        let args = ai::ReviewArgs { repo: repo.clone(), agent: agent.clone(), minutes: a.agent_minutes };
+        steps.push(("review", "AI code review", Box::new(move || ai::review(&args, ctx))));
     }
     progress::run_steps(&mut report, steps);
     Ok(report)

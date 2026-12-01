@@ -13,6 +13,12 @@
 - The agent also reports the attacks it tried that the app held against. Each counts only with the
   recorded requests that show it, the same rule as for a finding.
 - The lab's agent (`bughunt lab --agent`) now runs as the lab's two customers.
+- **`bughunt review REPO`**: your own AI tool reads the code for weaknesses in who may do what.
+  Nothing is run and nothing is sent. Each lead must name a file, a line and the text of that
+  line; bughunt reads the file itself and drops a lead whose line does not say what it quotes.
+  Leads are marked "to verify", are never rated critical, and a secret one points at is not shown.
+  `audit --agent` with no running app does the same reading as one more layer, and the pentest
+  agent reports such leads for what it read and could not confirm with a request.
 - **An agent that sends no request did not run.** Before, a tool that only read the code and
   answered was reported as "0 findings", which reads as clean. Now the layer is marked as not run,
   with the tool's last words, and nothing it claimed is counted.

@@ -253,6 +253,13 @@ run. In practice an AI tool may decline the task (a safety filter), ask for a fo
 or read the code and answer without sending anything. Each of those is "did not run", with the
 tool's own last words, never "no findings".
 
+**Reading the code** is the third use of the same tools, and the least trusted. `review` lets
+the AI tool read the repo and nothing else, and asks for weaknesses in who may do what, the kind
+no pattern finds. A model can invent a file, a line or a function, so a lead must cite all three
+of file, line and the text of that line, and bughunt reads the file itself: a lead whose line
+does not say what it quotes is dropped and counted. What is left is still only a lead. It is
+marked "to verify", never rated critical, and its text says nothing was tried.
+
 `audit --agent` runs it as one more layer against the app at `--url` or `--web`, reading the repo
 being audited. Scanners find known patterns; who may do what is found by trying it as two people.
 
