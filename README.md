@@ -150,7 +150,9 @@ code, not yet confirmed).
 
 `bughunt report` makes that report from saved JSON reports, from one run or several, with the
 client's name, yours, a classification and a version on the cover. It runs nothing again, so the
-wording can change without another test. With `--compare` it is a retest report.
+wording can change without another test. With `--compare` it is a retest report. With
+`--reviewed FILE`, findings you have read and judged a false positive, not applicable or an
+accepted risk leave the findings and are listed in the report with your reason.
 [A sample report](https://sundarshahi.github.io/bughunt/sample-report.html), made from a small demo
 app with planted bugs ([as Markdown](docs/sample-report.md)).
 
@@ -199,9 +201,23 @@ findings silently.
 
 ## Safety
 
-- `api` refuses any host that is not this machine (`localhost`, `127.0.0.1`, `*.localhost`,
-  `*.test`). `--allow-host H` permits one named test environment. Never production: it sends
-  thousands of malformed requests.
+- `api`, `web` and `ai` refuse any host that is not this machine (`localhost`, `127.0.0.1`,
+  `*.localhost`, `*.test`). `--allow-host H` permits one named test environment you own.
+- **A live site you have permission to test** needs a scope file, given with `--scope FILE`:
+
+  ```toml
+  authorized_by = "Jane Doe, CTO, Example Ltd"   # who gave the permission
+  reference = "Pentest agreement 2026-114"       # optional
+  valid_until = "2026-12-31"                     # refused after this day
+  hosts = ["shop.example.com", "api.example.com"]  # each host by name, no patterns
+  # rate = 10      requests a second (default 10, at most 50)
+  # write = false  requests that change data are refused unless this is true
+  ```
+
+  A host the file does not name is refused. A host it names is attacked at that pace and only
+  read, never with denial-of-service or intrusive checks, and every report made under it prints
+  the permission. Testing a site without its owner's permission is a crime in most countries:
+  the file is where you write down that you have it.
 - `api` only reads unless told otherwise: GET for REST, queries for GraphQL. It does not use proxy
   settings, stray settings files or anything else that could send a request somewhere you did not
   name. `--write` adds every method that changes data; `--full` adds every check and phase too.

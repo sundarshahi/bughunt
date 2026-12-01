@@ -98,6 +98,17 @@ pub struct Section {
     pub lines: Vec<String>,
 }
 
+/// Findings a person read and left out of a report, with the reason.
+#[derive(Serialize, Deserialize, Clone, Debug, PartialEq)]
+pub struct Reviewed {
+    /// "false positive", "does not apply here" or "accepted risk".
+    pub verdict: String,
+    pub note: String,
+    pub count: usize,
+    /// The rules they came from, and the first places.
+    pub what: String,
+}
+
 /// Who a written report is for and from: what its cover page says.
 #[derive(Serialize, Deserialize, Clone, Default, Debug, PartialEq)]
 #[serde(default)]
@@ -136,6 +147,12 @@ pub struct Report {
     pub fixed: Vec<Fixed>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub engagement: Option<Engagement>,
+    /// What a person read and left out, from `bughunt report --reviewed`.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub reviewed: Vec<Reviewed>,
+    /// The permission a host outside this machine was attacked under, from the scope file.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub authorised: Vec<String>,
     /// The exit status, when the command decides it differently (the lab: by what it missed).
     #[serde(skip)]
     pub exit: Option<u8>,
@@ -156,6 +173,8 @@ impl Report {
             compared_with: None,
             fixed: Vec::new(),
             engagement: None,
+            authorised: Vec::new(),
+            reviewed: Vec::new(),
             exit: None,
         }
     }
@@ -190,8 +209,16 @@ impl Report {
         self.sections.iter().any(|s| !s.ran)
     }
 
+    /// Records the permission a run was made under, once.
+    pub fn under(&mut self, permission: String) {
+        if !self.authorised.contains(&permission) {
+            self.authorised.push(permission);
+        }
+    }
+
     /// Adds another layer's report to this one.
     pub fn absorb(&mut self, other: Report) {
+        other.authorised.iter().for_each(|p| self.under(p.clone()));
         self.sections.extend(other.sections);
         self.findings.extend(other.findings);
         self.suppressed.noise += other.suppressed.noise;

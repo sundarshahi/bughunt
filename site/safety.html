@@ -24,9 +24,28 @@
 <h1>Safety</h1>
 <p class="lede">A tool that attacks things should be boring about what it touches. This is everything bughunt does on your machine.</p>
 <div class="note warn"><p><strong>If you used <code>bughunt api</code> 0.2.0, upgrade.</strong> It sent write requests on runs that were meant to be read-only. <a href="found.html">What was wrong, and the fix</a>.</p></div>
+<h2 id="scope">A live site you have permission to test</h2>
+<p>bughunt attacks only this machine unless you say otherwise. For a live site, such as a client's under a pentest agreement or a bug bounty programme's, give a scope file with <code>--scope FILE</code>:</p>
+<pre><code>authorized_by = &quot;Jane Doe, CTO, Example Ltd&quot;   # who gave the permission
+reference = &quot;Pentest agreement 2026-114&quot;       # optional
+valid_until = &quot;2026-12-31&quot;                     # refused after this day
+hosts = [&quot;shop.example.com&quot;, &quot;api.example.com&quot;]  # each host by name
+# rate = 10      requests a second (default 10, at most 50)
+# write = false  requests that change data are refused unless this is true</code></pre>
+<pre><code>bughunt web --url https://shop.example.com --scope scope.toml
+bughunt api --url https://api.example.com --spec openapi.json --scope scope.toml
+bughunt audit ~/code/shop --url https://api.example.com --spec openapi.json --web https://shop.example.com --scope scope.toml</code></pre>
+<ul>
+<li><strong>Only the hosts it names.</strong> Each host is written out; a pattern such as <code>*.example.com</code> is refused, because it would let a run reach a host nobody agreed to. With a scope file, <code>--allow-host</code> does not add a host to it.</li>
+<li><strong>Only while the permission holds.</strong> After <code>valid_until</code> nothing is sent.</li>
+<li><strong>Slowly.</strong> Ten requests a second unless the file says otherwise, and never more than fifty. The pace holds for the crawl, the web scan, the API attack and the pentest agent.</li>
+<li><strong>Reads only.</strong> <code>--write</code> and <code>--full</code> are refused unless the file has <code>write = true</code>. Checks that can take a site down (denial of service, intrusive ones) are never run, with or without a scope.</li>
+<li><strong>On the record.</strong> Every report made under a scope prints who gave the permission, its reference, the hosts, the last day and the pace.</li>
+</ul>
+<div class="note warn"><p><strong>The file does not make a test legal.</strong> Testing a site without its owner's permission is a crime in most countries. The scope file is where you write down the permission you have, so the report can show it.</p></div>
 <h2>The guards on the API layer</h2>
 <ul>
-<li><strong>Only this machine.</strong> For REST, GraphQL and gRPC alike, the address must be <code>localhost</code>, <code>127.0.0.1</code>, <code>::1</code>, <code>*.localhost</code> or <code>*.test</code>, written plainly as <code>http://name:port/…</code>. You can allow one other host by name with <code>--allow-host</code>, for a test environment you own.</li>
+<li><strong>Only this machine.</strong> For REST, GraphQL and gRPC alike, the address must be <code>localhost</code>, <code>127.0.0.1</code>, <code>::1</code>, <code>*.localhost</code> or <code>*.test</code>, written plainly as <code>http://name:port/…</code>. You can allow one other host by name with <code>--allow-host</code>, for a test environment you own, or the hosts of <a href="#scope">a scope file</a>, for a live site you have permission to test.</li>
 <li><strong>No tricks with the address.</strong> An address with a login part, escapes, text after a bracket or an impossible port is refused outright. <code>http://localhost:80@example.com/</code> goes to <code>example.com</code>, and different programs read such addresses differently, so there is no safe guess.</li>
 <li><strong>Read-only, really.</strong> Only GET is sent to a REST API, and only queries to a GraphQL API, unless you pass <code>--write</code> or <code>--full</code>. The usual probing of each path with methods it does not list is switched off, so no DELETE or POST is sent. gRPC cannot tell a read from a write, so it needs one of those flags.</li>
 <li><strong>Nowhere else.</strong> Proxy settings are not used for a local address. A settings file lying in the working folder is not read. A description that pulls parts of itself from another host is refused. Only flags that pace or narrow a run may follow <code>--</code>.</li>

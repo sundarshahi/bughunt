@@ -93,6 +93,13 @@ shape, `http(s)://name[:port]/…`. Everything else is refused, not interpreted:
 (`http://localhost:80@example.com/` goes to example.com), escapes, text after a bracket, an
 impossible port. Different clients read those differently, so there is no safe guess.
 
+**A live site, only on someone's word.** A site that is not this machine and not a test host is
+attacked only under a scope file (`--scope`): who gave the permission, until when, and each host by
+name. bughunt cannot check that the permission is real, so it makes the claim explicit and puts it
+in every report made under it. A host in scope is attacked at ten requests a second unless the file
+says otherwise (never more than fifty), and only read unless the file says `write = true`. A
+pattern for hosts is refused: it would let a run reach a host nobody agreed to.
+
 **Read-only, really.** Only GET is sent unless `--write` is given. Two things make that true:
 
 - Schemathesis also tries every method a path does *not* list, to see how the server refuses it.

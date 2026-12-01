@@ -647,6 +647,61 @@ fn a_retest_marks_findings_new_or_still_open_and_lists_what_was_fixed() {
     assert!(err(&o).contains("is not a bughunt JSON report"), "{}", err(&o));
 }
 
+#[test]
+fn a_live_site_is_attacked_only_under_a_scope_file_slowly_and_read_only() {
+    let s = Sandbox::new("scope");
+    s.tool("uvx", FAKE_UVX);
+    let live = ["api", "--url", "https://shop.example.com", "--spec", "spec.json"];
+    let o = s.bughunt(&live);
+    assert_eq!(code(&o), 2);
+    assert!(err(&o).contains("refusing shop.example.com") && err(&o).contains("--scope FILE"), "{}", err(&o));
+    assert!(!s.root.join("argv.txt").exists(), "nothing was sent");
+
+    let scope = |until: &str, more: &str| {
+        s.write(
+            "scope.toml",
+            &format!(
+                "authorized_by = \"Jane Doe, CTO, Example Ltd\"\nreference = \"SOW-114\"\nvalid_until = \"{until}\"\n\
+                 hosts = [\"shop.example.com\"]\n{more}"
+            ),
+        );
+    };
+    scope("2999-12-31", "");
+    let with_scope = [&live[..], &["--scope", "scope.toml"]].concat();
+    let o = s.bughunt(&[&with_scope[..], &["--", "--rate-limit", "9000/s"]].concat());
+    assert_eq!(code(&o), 1, "{}", err(&o));
+    let argv = s.read("argv.txt");
+    assert!(argv.ends_with("--rate-limit\n9000/s\n--rate-limit\n10/s\n"), "the scope's pace is the last word: {argv}");
+    assert!(argv.contains("--include-method\nGET\n"), "{argv}");
+    let line = "Authorised by Jane Doe, CTO, Example Ltd (SOW-114), until 2999-12-31. In scope: shop.example.com. \
+                At most 10 requests a second, reads only.";
+    assert!(out(&o).contains(&format!("scope: {line}")), "{}", out(&o));
+    let o = s.bughunt(&[&with_scope[..], &["--format", "html"]].concat());
+    assert!(out(&o).contains(&format!("<tr><th>Authorisation</th><td>{line}</td></tr>")), "{}", out(&o));
+
+    // Changing data needs the scope to say so, and a host it does not name is refused.
+    fs::remove_file(s.root.join("argv.txt")).unwrap();
+    let o = s.bughunt(&[&with_scope[..], &["--write"]].concat());
+    assert_eq!(code(&o), 2);
+    assert!(err(&o).contains("the scope file allows reads only"), "{}", err(&o));
+    let other = ["api", "--url", "https://pay.example.com", "--spec", "spec.json", "--scope", "scope.toml"];
+    let o = s.bughunt(&[&other[..], &["--allow-host", "pay.example.com"]].concat());
+    assert_eq!(code(&o), 2);
+    assert!(err(&o).contains("not in the scope file, which names shop.example.com"), "{}", err(&o));
+    // A permission that has ended, or a file that names nobody, stops the run before anything is sent.
+    scope("2020-01-31", "");
+    let o = s.bughunt(&with_scope);
+    assert_eq!(code(&o), 2);
+    assert!(err(&o).contains("the permission ended on 2020-01-31"), "{}", err(&o));
+    assert!(!s.root.join("argv.txt").exists(), "nothing was sent");
+
+    scope("2999-12-31", "write = true\nrate = 3\n");
+    let o = s.bughunt(&[&with_scope[..], &["--write"]].concat());
+    assert_eq!(code(&o), 1, "{}", err(&o));
+    assert!(s.read("argv.txt").ends_with("--rate-limit\n3/s\n"), "{}", s.read("argv.txt"));
+    assert!(out(&o).contains("At most 3 requests a second, changes to data allowed."), "{}", out(&o));
+}
+
 const FAKE_BROWSER: &str = r#"#!/bin/sh
 dir=$(dirname "$0")/..
 printf '%s\n' "$@" > "$dir/browser-argv.txt"

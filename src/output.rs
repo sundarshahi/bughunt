@@ -196,6 +196,13 @@ fn text(r: &Report) -> String {
     if let Some(note) = coverage(r) {
         out.push_str(&format!("\n{}\n", printable(&note)));
     }
+    for permission in &r.authorised {
+        out.push_str(&format!("scope: {}\n", printable(permission)));
+    }
+    let reviewed: usize = r.reviewed.iter().map(|v| v.count).sum();
+    if reviewed > 0 {
+        out.push_str(&format!("reviewed and left out: {reviewed} (listed with the reasons in the written report)\n"));
+    }
     out.push_str(&format!("logs: {}\n", r.logs));
     out
 }
@@ -423,6 +430,9 @@ impl<'a> Doc<'a> {
         if !self.r.fixed.is_empty() {
             names.push(("fixed", "Fixed since the earlier report"));
         }
+        if !self.r.reviewed.is_empty() {
+            names.push(("reviewed", "Reviewed and left out"));
+        }
         let mut out: Vec<(&'static str, String)> =
             names.into_iter().enumerate().map(|(i, (id, name))| (id, format!("{}. {name}", i + 1))).collect();
         out.push(("appendix", "Appendix: what each test did".into()));
@@ -542,6 +552,9 @@ fn markdown(r: &Report) -> String {
 
     o.push_str(&format!("## {}\n\n", d.heading("scope")));
     o.push_str(&format!("- **Target:** {}\n", md_code(&r.target)));
+    for permission in &r.authorised {
+        o.push_str(&format!("- **Authorisation.** {}\n", md(permission)));
+    }
     for (layer, how, line) in d.methods() {
         o.push_str(&format!("- **{}.** {how} Result: {}\n", report::layer_name(layer), md(&line)));
     }
@@ -674,6 +687,17 @@ fn markdown(r: &Report) -> String {
         o.push_str(&format!("## {}\n\n", d.heading("fixed")));
         for f in &r.fixed {
             o.push_str(&format!("- {} · {} · {}\n", label(f.severity), md(short(&f.rule)), md_code(&f.subject)));
+        }
+        o.push('\n');
+    }
+
+    if !r.reviewed.is_empty() {
+        o.push_str(&format!(
+            "## {}\n\nA person read these and left them out of the findings.\n\n| Verdict | Findings | Why |\n|---|---|---|\n",
+            d.heading("reviewed")
+        ));
+        for v in &r.reviewed {
+            o.push_str(&format!("| {} | {} ({}) | {} |\n", v.verdict, v.count, md(&v.what), md(&v.note)));
         }
         o.push('\n');
     }
@@ -869,6 +893,9 @@ fn html(r: &Report) -> String {
     o.push_str(&h2("scope"));
     o.push_str("<table class=\"kv\">\n<tbody>\n");
     o.push_str(&format!("<tr><th>Target</th><td><code>{}</code></td></tr>\n", esc(&r.target)));
+    for permission in &r.authorised {
+        o.push_str(&format!("<tr><th>Authorisation</th><td>{}</td></tr>\n", esc(permission)));
+    }
     for (layer, how, line) in d.methods() {
         o.push_str(&format!(
             "<tr><th>{}</th><td><p>{how}</p><span class=\"small\">Result: {}</span></td></tr>\n",
@@ -1060,6 +1087,24 @@ fn html(r: &Report) -> String {
             ));
         }
         o.push_str("</ul>\n");
+    }
+
+    if !r.reviewed.is_empty() {
+        o.push_str(&h2("reviewed"));
+        o.push_str(
+            "<p class=\"small\">A person read these and left them out of the findings.</p>\n<table>\n<thead><tr>\
+             <th>Verdict</th><th class=\"n\">Findings</th><th>What</th><th>Why</th></tr></thead>\n<tbody>\n",
+        );
+        for v in &r.reviewed {
+            o.push_str(&format!(
+                "<tr><td class=\"nw\">{}</td><td class=\"n\">{}</td><td><span class=\"ev\">{}</span></td><td>{}</td></tr>\n",
+                esc(&v.verdict),
+                v.count,
+                esc(&v.what),
+                esc(&v.note)
+            ));
+        }
+        o.push_str("</tbody>\n</table>\n");
     }
 
     o.push_str(&h2("appendix"));

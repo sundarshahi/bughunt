@@ -162,12 +162,13 @@ pub fn run(a: &Args, ctx: &Ctx) -> Result<Report> {
         format!("refusing {:?}: give a plain address like http://localhost:3000 (http or https, no login part)", a.url)
     })?;
     let local = is_local(&host);
-    if !local && a.allow_host.as_deref().map(str::to_ascii_lowercase) != Some(host.clone()) {
-        return Err(format!(
-            "refusing {host}: this sends thousands of malformed requests. Pass --allow-host {host} only for a test \
-             environment you own, never production."
-        ));
-    }
+    let scope = crate::scope::leave(
+        &host,
+        a.allow_host.as_deref(),
+        ctx.scope.as_ref(),
+        "this sends thousands of malformed requests",
+    )?;
+    crate::scope::may_write(scope, a.write || a.full)?;
     check_extra(&a.extra)?;
     let kind = kind_of(&a.url, a.spec.as_deref(), a.graphql.is_some());
     let reach = match (a.full, a.write) {
@@ -197,6 +198,9 @@ pub fn run(a: &Args, ctx: &Ctx) -> Result<Report> {
     // The engine keeps files of its own where it runs, so it runs here; every path it is given is whole.
     let out = out.canonicalize().map_err(|e| format!("{}: {e}", out.display()))?;
     let mut report = Report::new("api", a.url.clone(), out.display().to_string());
+    if let Some(s) = scope {
+        report.under(s.line());
+    }
     let title = match kind {
         Kind::Rest => "Attack the API (REST)",
         Kind::GraphQl => "Attack the API (GraphQL)",
@@ -328,6 +332,10 @@ pub fn run(a: &Args, ctx: &Ctx) -> Result<Report> {
         _ => {}
     }
     cmd.args(&a.extra);
+    if let Some(s) = scope {
+        // Last, so the scope's pace is the one that holds.
+        cmd.args(["--rate-limit", &format!("{}/s", s.rate())]);
+    }
     let ran = tools::run_logged(&mut cmd, &log);
     let _ = fs::remove_file(&wfc);
     ran?;

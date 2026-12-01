@@ -129,7 +129,7 @@ pub fn run(a: &Args, ctx: &Ctx) -> Result<Report> {
     }
 
     let mut report = Report::new("lab", "bughunt lab".into(), root.display().to_string());
-    let lab_ctx = Ctx { out_dir: root.join("out"), config: None, token: None };
+    let lab_ctx = Ctx { out_dir: root.join("out"), config: None, token: None, scope: None };
     let mut steps: Vec<Step> = Vec::new();
     let lab_ctx = &lab_ctx;
     if !skip("scan") {

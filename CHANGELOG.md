@@ -2,6 +2,28 @@
 
 ## Unreleased
 
+### Findings you have read
+
+- **`bughunt report --reviewed FILE`**: a file of decisions, each naming findings (by layer, rule,
+  place or fingerprint), a verdict (`false-positive`, `not-applicable` or `accepted`) and why. Those
+  findings leave the findings and are listed in the report as reviewed, with the reason. A decision
+  that matches nothing is an error, so a typo cannot hide a finding.
+- A report with a web scan says that the scan was not signed in, and when the API was not attacked.
+  One with an API test says when most of the API only refused the requests.
+
+### Live sites you have permission to test
+
+- **`--scope FILE`** for `api`, `web`, `ai` and `audit`: a file that names the hosts, who gave the
+  permission, and the last day it holds. A host it names can be attacked though it is not this
+  machine; a host it does not name is refused, and so is every host once the day has passed.
+- A host in scope is attacked at 10 requests a second (the file can set 1 to 50), and only read
+  unless the file has `write = true`. The pace holds for the crawl, the web scan, the API attack
+  and the pentest agent.
+- Every report made under a scope prints the permission: who, the reference, the hosts, the day.
+- The web scan no longer runs the checks that ask some other host about the target (a tenant
+  lookup at a login service, logins tried against outside services): about a thousand of the
+  scanner's templates. Found on the first live run, where one such lookup left the scope.
+
 ### A report to hand to someone else
 
 - The written report (`markdown`, `html`) is laid out as a penetration test report: executive

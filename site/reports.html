@@ -42,6 +42,14 @@ bughunt report audit.json web.json --client &quot;Acme Ltd&quot; --author &quot;
 <tr><td><code>--classification</code></td><td>Printed on the cover and at the foot of every page. Default: Confidential.</td></tr>
 <tr><td><code>--report-version</code></td><td>The report's own version, such as 1.0 or Draft.</td></tr>
 </tbody></table></div>
+<h3 id="reviewed">Findings you have read</h3>
+<p>A scanner is wrong sometimes, and some true findings do not apply to your product. Say so in a file, and <code>--reviewed FILE</code> takes those findings out and lists them in the report with your reason:</p>
+<pre><code>[[finding]]
+layer = &quot;secrets&quot;
+place = &quot;test/&quot;
+verdict = &quot;false-positive&quot;     # or not-applicable, or accepted
+note = &quot;Made-up tokens in test files.&quot;</code></pre>
+<p>A decision names findings by <code>layer</code>, <code>rule</code> (its short name), <code>place</code> (how the place starts) or <code>fingerprint</code>; every key given must match. A decision that matches nothing is an error, so a typo cannot hide a finding.</p>
 <p>The written report has the parts a penetration test report has:</p>
 <ol>
 <li><strong>Executive summary</strong>: the result in one sentence, the overall risk, how many findings at each level, and how far they were proved.</li>

@@ -17,6 +17,7 @@ pub mod output;
 pub mod progress;
 pub mod report;
 pub mod scan;
+pub mod scope;
 pub mod secrets;
 pub mod tools;
 pub mod tui;
@@ -62,6 +63,8 @@ pub struct Ctx {
     /// The login token for `api`, taken out of the environment at start so that nothing else
     /// bughunt runs (a scanner, a repo's own fuzz targets) can read it.
     pub token: Option<String>,
+    /// The hosts that may be attacked besides this machine, from `--scope`.
+    pub scope: Option<scope::Scope>,
 }
 
 pub const TOKEN_ENV: &str = "BUGHUNT_TOKEN";
