@@ -48,6 +48,7 @@ pub fn run(a: &Args, ctx: &Ctx) -> Result<Report> {
     tools::need("katana")?;
     tools::need("nuclei")?;
     let templates = templates()?;
+    let elsewhere = elsewhere(&templates)?;
     let out = ctx.out_dir.join(format!("web-{}", host.replace(':', "_")));
     fs::create_dir_all(&out).map_err(|e| format!("could not create {}: {e}", out.display()))?;
     let out = out.canonicalize().map_err(|e| e.to_string())?;
@@ -77,7 +78,7 @@ pub fn run(a: &Args, ctx: &Ctx) -> Result<Report> {
 
     // 2. The site as a whole: exposed files, misconfiguration, known vulnerable software; TLS on https.
     let whole = out.join("site.jsonl");
-    let mut cmd = nuclei(&out, local, &host, pace);
+    let mut cmd = nuclei(&out, local, &host, pace, &elsewhere);
     cmd.args(["-u", &a.url, "-t"]).arg(templates.join("http"));
     if a.url.starts_with("https://") {
         cmd.arg("-t").arg(templates.join("ssl"));
@@ -87,7 +88,7 @@ pub fn run(a: &Args, ctx: &Ctx) -> Result<Report> {
 
     // 3. Every parameter the crawl found: injection, XSS and the like.
     let params = out.join("params.jsonl");
-    let mut cmd = nuclei(&out, local, &host, pace);
+    let mut cmd = nuclei(&out, local, &host, pace, &elsewhere);
     cmd.arg("-l").arg(&crawl).args(["-dast", "-t"]).arg(templates.join("dast")).arg("-o").arg(&params);
     run_nuclei(&mut cmd, &out.join("params.log"), limit)?;
 
@@ -119,8 +120,10 @@ fn tool(program: &str, out: &Path, local: bool, host: &str) -> Command {
 }
 
 /// `pace`: the most requests a second, for a host that a scope file names.
-fn nuclei(out: &Path, local: bool, host: &str, pace: Option<u32>) -> Command {
+fn nuclei(out: &Path, local: bool, host: &str, pace: Option<u32>, elsewhere: &Path) -> Command {
     let mut cmd = tool("nuclei", out, local, host);
+    // Checks that ask some other host about the target are never run: only the target is contacted.
+    cmd.arg("-exclude-templates").arg(elsewhere);
     let (rate, at_once) = (pace.unwrap_or(150), pace.unwrap_or(25).min(25));
     // -ni: no out-of-band server, so nothing about the target is sent to a third party.
     // dos and intrusive templates are never run; updates are not checked mid-scan.
@@ -175,6 +178,49 @@ fn templates() -> Result<PathBuf> {
     }
     fs::write(&marker, TEMPLATES_TAG).map_err(|e| e.to_string())?;
     Ok(dir)
+}
+
+/// Whether a template sends a request to a host it names itself, not to the target: a lookup
+/// at a third party, or a login tried against some outside service.
+pub fn goes_elsewhere(template: &str) -> bool {
+    use std::sync::OnceLock;
+    static REQUESTS: OnceLock<regex::Regex> = OnceLock::new();
+    static OTHER: OnceLock<regex::Regex> = OnceLock::new();
+    // What comes before the requests is about the template: its links are not requests.
+    let requests = REQUESTS.get_or_init(|| {
+        regex::Regex::new(r"(?m)^(?:http|requests|network|tcp|dns|ssl|headless|code|javascript|websocket|whois|flow):")
+            .unwrap()
+    });
+    let other = OTHER.get_or_init(|| {
+        regex::Regex::new(
+            r#"(?mi)^\s*(?:-\s*)?["']?(?:(?:GET|POST|PUT|HEAD|OPTIONS|PATCH|DELETE) )?https?://[a-z0-9]|^\s*Host:\s*[a-z0-9][a-z0-9.-]*\.[a-z]{2,}\s*$"#,
+        )
+        .unwrap()
+    });
+    requests.find(template).is_some_and(|m| other.is_match(&template[m.start()..]))
+}
+
+/// The list of those templates, made once for each set of templates.
+fn elsewhere(templates: &Path) -> Result<PathBuf> {
+    let list = templates.join(".bughunt-elsewhere");
+    if list.is_file() {
+        return Ok(list);
+    }
+    let mut found = Vec::new();
+    let mut dirs: Vec<PathBuf> = ["http", "ssl", "dast"].iter().map(|d| templates.join(d)).collect();
+    while let Some(dir) = dirs.pop() {
+        for entry in fs::read_dir(&dir).into_iter().flatten().flatten() {
+            let path = entry.path();
+            if path.is_dir() {
+                dirs.push(path);
+            } else if path.extension().is_some_and(|e| e == "yaml") && goes_elsewhere(&tools::read_lossy(&path)) {
+                found.push(path.display().to_string());
+            }
+        }
+    }
+    found.sort();
+    fs::write(&list, found.join("\n") + "\n").map_err(|e| format!("could not write {}: {e}", list.display()))?;
+    Ok(list)
 }
 
 #[derive(Deserialize, Clone)]
@@ -431,13 +477,31 @@ mod tests {
     #[test]
     fn a_host_in_scope_is_scanned_at_the_scopes_pace_and_never_with_checks_that_can_take_it_down() {
         let args = |pace| -> Vec<String> {
-            let cmd = nuclei(Path::new("/tmp"), false, "shop.example.com", pace);
+            let cmd = nuclei(Path::new("/tmp"), false, "shop.example.com", pace, Path::new("/tmp/elsewhere"));
             cmd.get_args().map(|a| a.to_string_lossy().into_owned()).collect()
         };
         let paced = args(Some(10)).join(" ");
         assert!(paced.contains("-rl 10 -c 10") && paced.contains("-etags dos,intrusive"), "{paced}");
         let local = args(None).join(" ");
         assert!(local.contains("-rl 150 -c 25") && local.contains("-etags dos,intrusive"), "{local}");
+        assert!(local.contains("-exclude-templates /tmp/elsewhere") && paced.contains("-exclude-templates"), "{local}");
+    }
+
+    #[test]
+    fn a_check_that_asks_another_host_about_the_target_is_never_run() {
+        // Found on the first live run: a tenant lookup sent the target's domain to a login service.
+        let lookup = "id: tenant\ninfo:\n  reference:\n    - https://example.com/docs\nhttp:\n  - method: GET\n    path:\n      - \"https://login.example.net/{{Host}}/openid\"\n";
+        let raw = "id: spray\ninfo:\n  name: x\nhttp:\n  - raw:\n      - |\n        POST /login HTTP/1.1\n        Host: accounts.example.net\n";
+        let own = "id: env\ninfo:\n  reference:\n    - https://example.com/docs\nhttp:\n  - method: GET\n    path:\n      - \"{{BaseURL}}/.env\"\n  - raw:\n      - |\n        GET / HTTP/1.1\n        Host: {{Hostname}}\n";
+        assert!(goes_elsewhere(lookup) && goes_elsewhere(raw));
+        assert!(!goes_elsewhere(own), "a link in a template's notes is not a request");
+        let dir = std::env::temp_dir().join(format!("bughunt-elsewhere-{}", std::process::id()));
+        fs::create_dir_all(dir.join("http/a")).unwrap();
+        fs::write(dir.join("http/a/lookup.yaml"), lookup).unwrap();
+        fs::write(dir.join("http/own.yaml"), own).unwrap();
+        let list = tools::read_lossy(&elsewhere(&dir).unwrap());
+        assert!(list.ends_with("http/a/lookup.yaml\n") && list.lines().count() == 1, "{list}");
+        let _ = fs::remove_dir_all(&dir);
     }
 
     fn hit(

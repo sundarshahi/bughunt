@@ -19,6 +19,9 @@
   unless the file has `write = true`. The pace holds for the crawl, the web scan, the API attack
   and the pentest agent.
 - Every report made under a scope prints the permission: who, the reference, the hosts, the day.
+- The web scan no longer runs the checks that ask some other host about the target (a tenant
+  lookup at a login service, logins tried against outside services): about a thousand of the
+  scanner's templates. Found on the first live run, where one such lookup left the scope.
 
 ### A report to hand to someone else
 
