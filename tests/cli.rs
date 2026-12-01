@@ -634,15 +634,95 @@ fn a_retest_marks_findings_new_or_still_open_and_lists_what_was_fixed() {
     let md = out(&o);
     assert_eq!(code(&o), 1, "{}", err(&o));
     assert!(md.contains("**Retest.** Compared with first.json: 1 new, 0 still open, 1 fixed."), "{md}");
-    assert!(md.contains("· sql-injection · `app/order.rb:2` · new"), "{md}");
-    assert!(md.contains("## Fixed since the earlier report"), "{md}");
+    assert!(md.contains("### BH-001 · HIGH · SQL injection · new") && md.contains("`app/order.rb:2`"), "{md}");
+    assert!(md.contains("Fixed since the earlier report"), "{md}");
     assert!(
-        md.contains("## Summary") && md.contains("**Overall risk.** High:") && md.contains("## Scope and method"),
+        md.contains("## 1. Executive summary")
+            && md.contains("**Overall risk.** High:")
+            && md.contains("## 2. Scope and method"),
         "{md}"
     );
     let o = s.bughunt(&["scan", "repo", "--compare", "repo/app/order.rb"]);
     assert_eq!(code(&o), 2);
     assert!(err(&o).contains("is not a bughunt JSON report"), "{}", err(&o));
+}
+
+const FAKE_BROWSER: &str = r#"#!/bin/sh
+dir=$(dirname "$0")/..
+printf '%s\n' "$@" > "$dir/browser-argv.txt"
+for a in "$@"; do
+  case "$a" in
+    --print-to-pdf=*) printf '%%PDF-1.7 stand-in' > "${a#--print-to-pdf=}" ;;
+    file://*) cp "${a#file://}" "$dir/printed.html" ;;
+  esac
+done
+"#;
+
+#[test]
+fn report_makes_one_report_to_hand_over_from_saved_runs() {
+    let s = Sandbox::new("handover");
+    s.tool("opengrep", FAKE_OPENGREP);
+    s.tool("uvx", FAKE_UVX);
+    // The file's name says the format: no --format needed.
+    let o = s.bughunt(&["scan", "repo", "--output", "scan.json"]);
+    assert_eq!(code(&o), 1, "{}", err(&o));
+    let o = s.bughunt(&[&LOCAL[..], &["spec.json", "--output", "api.json"]].concat());
+    assert_eq!(code(&o), 1, "{}", err(&o));
+
+    let o = s.bughunt(&[
+        "report",
+        "scan.json",
+        "api.json",
+        "--client",
+        "Acme Ltd",
+        "--author",
+        "Example Security",
+        "--target",
+        "Acme shop",
+        "--output",
+        "report.html",
+    ]);
+    assert_eq!(code(&o), 0, "writing the report worked, whatever it holds: {}", err(&o));
+    let page = s.read("report.html");
+    for part in [
+        "<p class=\"class\">Confidential</p>",
+        "<h1>Acme shop</h1>",
+        "<dt>Prepared for</dt><dd>Acme Ltd</dd>",
+        "<dt>Prepared by</dt><dd>Example Security</dd>",
+        "2 findings: 2 high.",
+        "1 reproduced against the running application, 1 found by reading the code and still to verify",
+        "Unhandled server error",
+        "curl -X GET http://localhost:3000/api/orders",
+        "<th>Code scan</th>",
+        "<th>API attack</th>",
+    ] {
+        assert!(page.contains(part), "the report lacks {part:?}:\n{page}");
+    }
+    assert!(!page.contains("The running application was not attacked"), "the API run is part of it: {page}");
+
+    s.tool("google-chrome", FAKE_BROWSER);
+    let o = s.bughunt(&["report", "scan.json", "api.json", "--client", "Acme Ltd", "--output", "report.pdf"]);
+    assert_eq!(code(&o), 0, "{}", err(&o));
+    assert!(s.read("report.pdf").starts_with("%PDF"), "{}", s.read("browser-argv.txt"));
+    let argv = s.read("browser-argv.txt");
+    assert!(argv.contains("--headless") && argv.contains("--no-pdf-header-footer"), "{argv}");
+    assert!(s.read("printed.html").contains("Acme Ltd"), "the page that was printed is the report");
+
+    // A browser that makes nothing is an error that says the other way to a PDF.
+    s.tool("broken", "#!/bin/sh\nexit 1\n");
+    let broken = s.root.join("bin/broken");
+    let o = s.bughunt_with(
+        &["report", "scan.json", "--format", "pdf", "--output", "x.pdf"],
+        &[("BUGHUNT_CHROME", broken.to_str().unwrap())],
+    );
+    assert_eq!(code(&o), 2);
+    assert!(err(&o).contains("did not make the PDF") && err(&o).contains("--format html"), "{}", err(&o));
+    let o = s.bughunt(&["report", "scan.json", "--format", "pdf"]);
+    assert_eq!(code(&o), 2);
+    assert!(err(&o).contains("add --output report.pdf"), "{}", err(&o));
+    let o = s.bughunt(&["report", "spec.json", "--output", "x.html"]);
+    assert_eq!(code(&o), 2);
+    assert!(err(&o).contains("spec.json is not a bughunt JSON report"), "{}", err(&o));
 }
 
 #[test]

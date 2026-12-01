@@ -1,5 +1,7 @@
 use bughunt::finding::Report;
-use bughunt::{ai, api, audit, deps, doctor, fuzz, infra, lab, output, scan, secrets, tools, tui, web, Ctx, Format};
+use bughunt::{
+    ai, api, audit, deps, doctor, fuzz, infra, lab, output, report, scan, secrets, tools, tui, web, Ctx, Format,
+};
 use clap::{CommandFactory, Parser, Subcommand};
 use std::path::PathBuf;
 use std::process::ExitCode;
@@ -14,9 +16,9 @@ use std::process::ExitCode;
 struct Cli {
     #[command(subcommand)]
     cmd: Option<Cmd>,
-    /// How the report is written
-    #[arg(long, global = true, value_enum, default_value_t = Format::Text)]
-    format: Format,
+    /// How the report is written (default: what the --output file's name asks for, else text)
+    #[arg(long, global = true, value_enum)]
+    format: Option<Format>,
     /// Write the report to this file instead of the terminal
     #[arg(long, global = true, value_name = "FILE")]
     output: Option<PathBuf>,
@@ -64,6 +66,8 @@ enum Cmd {
     Fuzz(fuzz::Args),
     /// Browse a saved JSON report in the terminal: the summary, every finding, its evidence and fix
     View(tui::ViewArgs),
+    /// Make the report to hand over, from saved JSON reports: one run or several, as HTML, PDF or Markdown
+    Report(report::Args),
 }
 
 fn main() -> ExitCode {
@@ -74,7 +78,13 @@ fn main() -> ExitCode {
 }
 
 fn run(cli: Cli, token: Option<String>, line: String) -> ExitCode {
-    let screens = cli.format == Format::Text && cli.output.is_none() && tui::available(cli.plain);
+    let format = cli.format.or_else(|| cli.output.as_deref().and_then(Format::of_file)).unwrap_or(Format::Text);
+    let screens = format == Format::Text && cli.output.is_none() && tui::available(cli.plain);
+    if format == Format::Pdf && cli.output.is_none() {
+        eprintln!("bughunt: a PDF needs a file to go to: add --output report.pdf");
+        return ExitCode::from(2);
+    }
+    let work = cli.out_dir.clone().unwrap_or_else(tools::default_out_dir);
     let ctx =
         Ctx { out_dir: cli.out_dir.clone().unwrap_or_else(tools::default_out_dir), config: cli.config.clone(), token };
     let cmd = match cli.cmd {
@@ -139,6 +149,7 @@ fn run(cli: Cli, token: Option<String>, line: String) -> ExitCode {
         Cmd::Api(a) => Box::new(move || api::run(&a, &ctx)),
         Cmd::Web(a) => Box::new(move || web::run(&a, &ctx)),
         Cmd::Fuzz(a) => Box::new(move || fuzz::run(&a, &ctx)),
+        Cmd::Report(a) => Box::new(move || report::run(&a)),
     };
     let compare = cli.compare.clone();
     let job: tui::Job = Box::new(move || job().and_then(|r| compared(r, compare.as_deref())));
@@ -154,7 +165,7 @@ fn run(cli: Cli, token: Option<String>, line: String) -> ExitCode {
         print!("{}", tui::farewell(&report));
         return ExitCode::from(report.status());
     }
-    let text = output::render(&report, cli.format);
+    let text = output::render(&report, format);
     match &cli.output {
         None => {
             // `bughunt scan . | head` closes the pipe early. That is not an error of ours.
@@ -162,8 +173,12 @@ fn run(cli: Cli, token: Option<String>, line: String) -> ExitCode {
             let _ = std::io::stdout().write_all(text.as_bytes());
         }
         Some(path) => {
-            if let Err(e) = std::fs::write(path, text) {
-                eprintln!("bughunt: could not write {}: {e}", path.display());
+            let written = match format {
+                Format::Pdf => output::pdf(&text, path, &work),
+                _ => std::fs::write(path, text).map_err(|e| format!("could not write {}: {e}", path.display())),
+            };
+            if let Err(e) = written {
+                eprintln!("bughunt: {e}");
                 return ExitCode::from(2);
             }
             eprintln!("{} findings; report written to {}", report.findings.len(), path.display());

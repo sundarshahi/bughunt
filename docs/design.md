@@ -269,6 +269,30 @@ and a fingerprint. From that:
 
 `audit` runs every layer that can run on a repo and merges them into one such report.
 
+## The written report is for someone who was not there
+
+Markdown, HTML and PDF are one layout, the one a penetration test report has, because its reader
+is often outside the team: a client, an auditor, a manager.
+
+- **A finding is a kind of weakness, not a flag.** Flags are grouped by severity, layer and
+  weakness (the CWE where the rule names one), so four rules that flag the same command injection
+  are one numbered finding with every place it is in.
+- **How far it was proved is said on every finding.** *Reproduced*: a request or input was sent
+  and the weakness answered (API, web, AI, fuzz). *Present*: the package, secret or setting is in
+  the repo. *To verify*: a pattern found by reading the code. A report that words a code flag as a
+  confirmed vulnerability is the kind that gets a tool ignored.
+- **The class comes from OWASP's own table.** A finding's Top 10:2025 category is looked up from
+  its CWE in the mapping OWASP publishes, not guessed from a rule's name. A CVSS score is shown
+  only where the source published one; bughunt does not invent scores.
+- **Coverage is part of the result.** For each Top 10 category the report says which tests ran,
+  which did not, and what was found. "Tested" means the tests ran, never that nothing is there.
+- **The limits are in the report.** What did not run, whether the running app was attacked, and
+  how many findings were not reproduced are listed under the method, where the reader will see them.
+
+`bughunt report` builds this from saved JSON reports and runs nothing, so the same testing can be
+written up again with another cover. A PDF is the HTML page printed by a browser already on the
+machine: bughunt adds no PDF library.
+
 ## The repo being scanned is not trusted
 
 bughunt is pointed at code its user did not write, and everything in a report can come from that
@@ -280,6 +304,11 @@ code: file names, code lines, messages.
 - Outside tools are run with argument lists, never through a shell.
 - In an HTML report every value is escaped and only plain `https://` references become links. In
   Markdown, repo text is escaped and code sits in a fence longer than any run of backticks in it.
+- The cover of a written report comes from the command line and is escaped the same way. The line
+  at the foot of each PDF page sits in the style sheet, so it keeps only letters, digits and plain
+  punctuation.
+- A saved report given to `bughunt report` is read as data: a field it does not expect is an error
+  or ignored, and every value goes through the same escaping.
 - `fuzz` and `audit` are the exception by nature: they build and run the repo's code, and the
   commands its `bughunt.toml` names. Use them only on code you would run the tests of.
 
