@@ -281,7 +281,11 @@ pub fn triage(raw: Raw, repo: &Path) -> Triage {
                 ),
                 None => format!("No fixed version of {} is published yet. Check whether the vulnerable part is used; if it is, replace the package or guard its input.", p.name),
             };
-            let refs = p.ids.iter().take(3).map(|(_, id, _)| format!("https://osv.dev/vulnerability/{id}")).collect();
+            let mut refs: Vec<String> =
+                p.ids.iter().take(3).map(|(_, id, _)| format!("https://osv.dev/vulnerability/{id}")).collect();
+            if p.severity >= 0.0 {
+                refs.push(format!("CVSS {:.1}", p.severity));
+            }
             Finding {
                 layer: "deps",
                 severity,

@@ -28,8 +28,39 @@
 bughunt audit ~/code/shop --url http://localhost:3000 --spec openapi.json --token-file token</code></pre>
 <p><code>audit</code> reads the code and runs the repo's fuzz targets. Give it <code>--url</code> and a description of the API and it attacks the running app too. <code>--skip scan</code> or <code>--skip fuzz</code> leaves a layer out.</p>
 <p><a href="sample-report.html">See a sample report</a>, made by bughunt from a small demo app with planted bugs.</p>
+<h2 id="handover">The report to hand over</h2>
+<pre><code>bughunt audit ~/code/shop --url http://localhost:3000 --spec openapi.json --output audit.json
+bughunt web --url http://localhost:3000 --output web.json
+bughunt report audit.json web.json --client &quot;Acme Ltd&quot; --author &quot;Example Security&quot; --output report.pdf</code></pre>
+<p><code>bughunt report</code> makes one report from saved JSON reports, from one run or several. It runs nothing again, so you can change the cover or the format without another test. A finding that two runs both made is listed once, and a layer that ran in any of them counts as run.</p>
+<div class="table-scroll"><table>
+<thead><tr><th>Option</th><th>What it sets</th></tr></thead>
+<tbody>
+<tr><td><code>--client</code>, <code>--author</code></td><td>Who the report is for and who did the testing.</td></tr>
+<tr><td><code>--target</code></td><td>What was tested, as the reader knows it. Default: the first report's target.</td></tr>
+<tr><td><code>--title</code></td><td>Default: Security assessment report.</td></tr>
+<tr><td><code>--classification</code></td><td>Printed on the cover and at the foot of every page. Default: Confidential.</td></tr>
+<tr><td><code>--report-version</code></td><td>The report's own version, such as 1.0 or Draft.</td></tr>
+</tbody></table></div>
+<p>The written report has the parts a penetration test report has:</p>
+<ol>
+<li><strong>Executive summary</strong>: the result in one sentence, the overall risk, how many findings at each level, and how far they were proved.</li>
+<li><strong>Scope and method</strong>: what each kind of test did, and the limits of the testing, said plainly: what did not run, and what was not reproduced.</li>
+<li><strong>How findings are rated</strong>: what each severity and each level of proof means.</li>
+<li><strong>Findings at a glance, then in detail</strong>: flags of one kind of weakness are one numbered finding (BH-001) with every place it is in. Each has its CWE, its OWASP category, its CVSS score where one is published, the evidence, and the fix.</li>
+<li><strong>OWASP Top 10:2025 coverage</strong>: for each category, which tests ran, which did not, and what was found.</li>
+<li><strong>Fix plan</strong>: the findings in the order to fix them.</li>
+</ol>
+<h3>How far a finding was proved</h3>
+<div class="table-scroll"><table><thead><tr><th>Proof</th><th>Means</th></tr></thead><tbody>
+<tr><td>Reproduced</td><td>The request or input was sent and the weakness answered. The evidence shows how to repeat it. From the API, web, AI and fuzz layers.</td></tr>
+<tr><td>Present</td><td>The vulnerable package, secret or setting is in the repository. Whether it can be reached from outside was not tested.</td></tr>
+<tr><td>To verify</td><td>A pattern found by reading the code. A person must confirm it before it is treated as a vulnerability.</td></tr>
+</tbody></table></div>
+<p>A report never calls a code flag a confirmed vulnerability. Confirm the ones marked <em>to verify</em>, or mark them reviewed with <a href="scan.html">a baseline</a>, before the report goes out.</p>
 <h2>Formats</h2>
-<pre><code>bughunt audit . --format html --output report.html
+<pre><code>bughunt audit . --output report.pdf
+bughunt audit . --format html --output report.html
 bughunt audit . --format markdown &gt;&gt; &quot;$GITHUB_STEP_SUMMARY&quot;
 bughunt scan . --format sarif --output report.sarif</code></pre>
 <div class="table-scroll"><table>
@@ -38,9 +69,11 @@ bughunt scan . --format sarif --output report.sarif</code></pre>
 <tr><td><code>text</code> (default)</td><td>Reading in a terminal. In a terminal, <code>audit</code> and <code>lab</code> also show <a href="terminal.html">live screens</a>, then print the plain result.</td></tr>
 <tr><td><code>markdown</code></td><td>A pull request comment or a CI job summary.</td></tr>
 <tr><td><code>html</code></td><td>One self-contained page to send someone. It has no scripts and fetches nothing, so it is safe to open and works offline.</td></tr>
-<tr><td><code>json</code></td><td>Scripts: every section and finding, with every field.</td></tr>
+<tr><td><code>pdf</code></td><td>The same report on paper: a cover, the classification and page numbers at the foot of each page. A browser already on the machine prints it (Chrome, Chromium or Edge; set <code>BUGHUNT_CHROME</code> to choose one).</td></tr>
+<tr><td><code>json</code></td><td>Scripts and <code>bughunt report</code>: every section and finding, with every field.</td></tr>
 <tr><td><code>sarif</code></td><td>GitHub's code-scanning tab and most security dashboards (SARIF 2.1.0).</td></tr>
 </tbody></table></div>
+<p>Without <code>--format</code>, the name of the <code>--output</code> file says the format: <code>report.pdf</code>, <code>report.html</code>, <code>report.md</code>, <code>report.json</code>, <code>report.sarif</code>.</p>
 <h2>Severity</h2>
 <div class="table-scroll"><table><thead><tr><th>Level</th><th>Means</th></tr></thead><tbody>
 <tr><td>critical</td><td>Usable from outside with serious harm: a package with a known critical vulnerability, a provider key in the code, SQL injection.</td></tr>

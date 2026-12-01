@@ -123,6 +123,7 @@ bughunt ai --url http://localhost:3000 --chat /api/assistant          # prompt i
 bughunt ai --url http://localhost:3000 --agent auto --repo ~/code/shop  # a pentest agent on your AI tool
 bughunt lab                                       # every layer against the lab, scored
 bughunt audit ~/code/shop --format html --output report.html --compare last.json   # a retest
+bughunt report audit.json api.json --client "Acme Ltd" --author "You" --output report.pdf   # the report to hand over
 ```
 
 **Reports.** Every command takes `--format` and `--output FILE`:
@@ -132,11 +133,24 @@ bughunt audit ~/code/shop --format html --output report.html --compare last.json
 | `text` (default) | reading in a terminal (`audit` and `lab` also show live screens there) |
 | `markdown` | a pull request comment or a CI job summary |
 | `html` | one self-contained page to send someone; it fetches nothing |
-| `json` | scripts |
+| `pdf` | the same report on paper: a cover, page numbers, one finding per block (needs Chrome, Chromium or Edge) |
+| `json` | scripts, and `bughunt report` |
 | `sarif` | GitHub's code-scanning tab and most security dashboards |
 
-Each finding comes with its evidence, what to do about it, and its weakness ids (CWE, OWASP) where
-the rule has them. A fuzz finding says how to replay the failing input.
+`--output report.pdf` is enough: the file's name says the format.
+
+**The report to hand over.** The written report (`markdown`, `html`, `pdf`) is laid out the way a
+penetration test report is: an executive summary, scope and method with the limits of the testing,
+how findings are rated, the findings at a glance and in detail, coverage against the OWASP Top
+10:2025, and a fix plan. Flags of one kind of weakness are one numbered finding with every place it
+is in, so the 75 flags from the lab read as 29 findings. Each finding has its CWE, its OWASP
+category, its CVSS score where one is published, its evidence, its fix, and how far it was proved:
+*reproduced* against the running app, *present* in the repo, or *to verify* (found by reading the
+code, not yet confirmed).
+
+`bughunt report` makes that report from saved JSON reports, from one run or several, with the
+client's name, yours, a classification and a version on the cover. It runs nothing again, so the
+wording can change without another test. With `--compare` it is a retest report.
 [A sample report](https://sundarshahi.github.io/bughunt/sample-report.html), made from a small demo
 app with planted bugs ([as Markdown](docs/sample-report.md)).
 

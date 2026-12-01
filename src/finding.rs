@@ -36,31 +36,33 @@ impl Severity {
     }
 }
 
-#[derive(Serialize, Clone, Debug)]
+#[derive(Serialize, Deserialize, Clone, Debug)]
 pub struct Finding {
-    /// scan, api or fuzz
+    /// scan, deps, secrets, infra, api, web, ai or fuzz
     pub layer: &'static str,
     pub severity: Severity,
     pub rule: String,
     /// Where: `path:line`, an API operation, or a fuzz target.
     pub subject: String,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub path: Option<String>,
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub line: Option<u64>,
+    #[serde(default)]
     pub message: String,
     /// The code line, the command that reproduces it, the line that panicked.
+    #[serde(default)]
     pub evidence: Vec<String>,
     /// What to do about it.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub fix: Option<String>,
-    /// Weakness ids (CWE-89) and links that explain the rule.
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    /// Weakness ids (CWE-89), a published score (CVSS 9.8) and links that explain the rule.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub references: Vec<String>,
     /// Same finding, same value, even when the line moves.
     pub fingerprint: String,
     /// Against an earlier report (`--compare`): "new" or "still open".
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub status: Option<&'static str>,
 }
 
@@ -73,7 +75,8 @@ pub struct Fixed {
     pub fingerprint: String,
 }
 
-#[derive(Serialize, Default, Debug)]
+#[derive(Serialize, Deserialize, Default, Debug)]
+#[serde(default)]
 pub struct Suppressed {
     pub noise: usize,
     /// Security rules that flag every use of a common construct.
@@ -85,16 +88,32 @@ pub struct Suppressed {
 }
 
 /// What one layer did, in plain lines: what ran and how much of the target it really reached.
-#[derive(Serialize, Debug)]
+#[derive(Serialize, Deserialize, Debug)]
 pub struct Section {
     pub layer: &'static str,
     pub title: String,
     /// False when the layer could not run. That is never the same as finding nothing.
     pub ran: bool,
+    #[serde(default)]
     pub lines: Vec<String>,
 }
 
-#[derive(Serialize, Debug)]
+/// Who a written report is for and from: what its cover page says.
+#[derive(Serialize, Deserialize, Clone, Default, Debug, PartialEq)]
+#[serde(default)]
+pub struct Engagement {
+    pub client: Option<String>,
+    pub title: Option<String>,
+    pub author: Option<String>,
+    /// How the report may be shared: "Confidential".
+    pub classification: Option<String>,
+    /// The report's own version: "1.0", "Draft".
+    pub version: Option<String>,
+    /// The days the testing ran, when the report is made from several runs.
+    pub period: Option<String>,
+}
+
+#[derive(Serialize, Deserialize, Debug)]
 pub struct Report {
     pub tool: &'static str,
     pub version: &'static str,
@@ -102,16 +121,21 @@ pub struct Report {
     pub target: String,
     /// The day the report was made (UTC).
     pub generated: String,
+    #[serde(default)]
     pub sections: Vec<Section>,
     pub findings: Vec<Finding>,
+    #[serde(default)]
     pub suppressed: Suppressed,
     /// Folder with the logs and raw tool output.
+    #[serde(default)]
     pub logs: String,
     /// The earlier report this one was compared with, and what it had that this run did not find.
-    #[serde(skip_serializing_if = "Option::is_none")]
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub compared_with: Option<String>,
-    #[serde(skip_serializing_if = "Vec::is_empty")]
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub fixed: Vec<Fixed>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub engagement: Option<Engagement>,
     /// The exit status, when the command decides it differently (the lab: by what it missed).
     #[serde(skip)]
     pub exit: Option<u8>,
@@ -131,8 +155,16 @@ impl Report {
             logs,
             compared_with: None,
             fixed: Vec::new(),
+            engagement: None,
             exit: None,
         }
+    }
+
+    /// A saved JSON report, read back.
+    // ponytail: the text stays in memory until the program ends, because the report's fixed words
+    // (its layers, its command) are borrowed from it. Fine for one command; not for a server.
+    pub fn read(text: String) -> serde_json::Result<Report> {
+        serde_json::from_str(Box::leak(text.into_boxed_str()))
     }
 
     /// Starts a section; `say` then adds lines to it.

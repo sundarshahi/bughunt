@@ -2,6 +2,23 @@
 
 ## Unreleased
 
+### A report to hand to someone else
+
+- The written report (`markdown`, `html`) is laid out as a penetration test report: executive
+  summary, scope and method with the limits of the testing, how findings are rated, findings at a
+  glance and in detail, coverage against the OWASP Top 10:2025, and a fix plan.
+- Flags of one kind of weakness are one numbered finding (BH-001) with every place it is in: the
+  lab's 75 flags read as 29 findings. Each has its CWE, its OWASP category (by OWASP's own CWE
+  mapping), its CVSS score where one is published, and the usual fix where its rule suggests none.
+- Each finding says how far it was proved: reproduced against the running app, present in the repo,
+  or to verify (found by reading the code). A code flag is never worded as a confirmed vulnerability.
+- **`bughunt report`** makes the report from saved JSON reports, from one run or several, with the
+  client, the author, a classification and a version on the cover. It runs nothing again.
+- **`--format pdf`**: the report on paper, with a cover, the classification and page numbers on
+  every page. A browser already installed prints it (Chrome, Chromium or Edge).
+- Without `--format`, the `--output` file's name says the format (`report.pdf`, `report.json`).
+- A written report no longer carries the tester's home folder in its paths.
+
 ### Fewer false alarms from reading the code
 
 - A flag's severity now comes from how likely the rule says it is to be exploitable and how much

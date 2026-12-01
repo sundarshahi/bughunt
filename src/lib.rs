@@ -15,6 +15,7 @@ pub mod infra;
 pub mod lab;
 pub mod output;
 pub mod progress;
+pub mod report;
 pub mod scan;
 pub mod secrets;
 pub mod tools;
@@ -37,6 +38,22 @@ pub enum Format {
     Markdown,
     /// A written report as one self-contained page
     Html,
+    /// The written report as a PDF, to send to someone (needs Chrome, Chromium or Edge; and --output)
+    Pdf,
+}
+
+impl Format {
+    /// The format a file's name asks for: `report.pdf` is a PDF without `--format pdf`.
+    pub fn of_file(path: &std::path::Path) -> Option<Format> {
+        match path.extension()?.to_str()?.to_ascii_lowercase().as_str() {
+            "json" => Some(Format::Json),
+            "sarif" => Some(Format::Sarif),
+            "md" | "markdown" => Some(Format::Markdown),
+            "html" | "htm" => Some(Format::Html),
+            "pdf" => Some(Format::Pdf),
+            _ => None,
+        }
+    }
 }
 
 pub struct Ctx {

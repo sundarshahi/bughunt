@@ -1,7 +1,7 @@
 #![no_main]
-//! Everything in a report can come from the repo being scanned. Whatever it is, the HTML page
-//! gains no markup from it, and the JSON and SARIF stay valid.
-use bughunt::finding::{Finding, Report, Severity};
+//! Everything in a report can come from the repo being scanned, and its cover from the command
+//! line. Whatever it is, the HTML page gains no markup from it, and the JSON and SARIF stay valid.
+use bughunt::finding::{Engagement, Finding, Report, Severity};
 use bughunt::{output, Format};
 use libfuzzer_sys::arbitrary::{self, Arbitrary};
 use libfuzzer_sys::fuzz_target;
@@ -18,6 +18,8 @@ struct Input {
     fix: Option<String>,
     references: Vec<String>,
     ran: bool,
+    client: Option<String>,
+    classification: Option<String>,
 }
 
 /// A tag no template of ours contains: if it shows up in the page, repo text became markup.
@@ -48,11 +50,21 @@ fuzz_target!(|i: Input| {
         status: None,
     });
 
+    r.engagement = Some(Engagement {
+        client: i.client.as_deref().map(mark),
+        // What ends a CSS string or the style block, since this is also printed at the foot of each page.
+        classification: i.classification.as_deref().map(|c| format!("\"}}</style>{}", mark(c))),
+        ..Engagement::default()
+    });
+
     let page = output::render(&r, Format::Html);
     assert!(!page.contains("<zz"), "repo text became markup:\n{page}");
-    for link in page.split("<a href=\"").skip(1) {
-        assert!(link.starts_with("https://"), "a link that is not plain https: {link:.80}");
+    assert_eq!(page.matches("</style>").count(), 1, "the cover's text ended the style block:\n{page}");
+    for link in page.split("href=\"").skip(1) {
         let address = link.split('"').next().unwrap_or("");
+        // A link goes to a place in this page that the report named itself, or to a plain https address.
+        let inside = address.strip_prefix('#').is_some_and(|id| id.chars().all(|c| c.is_ascii_alphanumeric() || c == '-'));
+        assert!(inside || address.starts_with("https://"), "a link that is not plain https: {link:.80}");
         assert!(!address.contains(['<', '>', ' ', '\'']), "{address}");
     }
     assert_eq!(page.matches("<script").count() + page.matches("<img").count() + page.matches("<iframe").count(), 0);
