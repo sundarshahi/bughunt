@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### Findings you have read
+
+- **`bughunt report --reviewed FILE`**: a file of decisions, each naming findings (by layer, rule,
+  place or fingerprint), a verdict (`false-positive`, `not-applicable` or `accepted`) and why. Those
+  findings leave the findings and are listed in the report as reviewed, with the reason. A decision
+  that matches nothing is an error, so a typo cannot hide a finding.
+- A report with a web scan says that the scan was not signed in, and when the API was not attacked.
+
 ### Live sites you have permission to test
 
 - **`--scope FILE`** for `api`, `web`, `ai` and `audit`: a file that names the hosts, who gave the

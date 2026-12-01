@@ -2,8 +2,9 @@
 //! class (CWE, OWASP Top 10), how far it was proved, findings of one kind as one numbered issue,
 //! what the testing covered, and `bughunt report`, which makes one report from saved runs.
 
-use crate::finding::{Engagement, Finding, Report, Section, Severity};
+use crate::finding::{Engagement, Finding, Report, Reviewed, Section, Severity};
 use crate::Result;
+use serde::Deserialize;
 use std::collections::{BTreeMap, HashSet};
 use std::path::PathBuf;
 
@@ -504,6 +505,16 @@ pub fn limits(r: &Report, issues: &[Issue]) -> Vec<String> {
     if !["api", "web", "ai"].iter().any(|l| layers.contains(l)) {
         out.push("The running application was not attacked: the results come from the repository alone.".into());
     }
+    if layers.contains("web") {
+        out.push(
+            "The web scan was not signed in: pages and actions behind the login were not tested, nor was what one \
+             signed-in user can reach of another's."
+                .into(),
+        );
+    }
+    if layers.contains("web") && !layers.contains("api") {
+        out.push("The API behind the web application was not attacked.".into());
+    }
     if layers.len() == 1 {
         let only = layers.iter().next().map(|l| layer_name(l)).unwrap_or("one");
         out.push(format!("Only one kind of test ran ({only}). This is not a full assessment."));
@@ -553,6 +564,84 @@ pub struct Args {
     /// The report's own version, such as 1.0 or Draft
     #[arg(long = "report-version", default_value = "1.0", value_name = "TEXT")]
     pub version: String,
+    /// Findings you have read and judged: a file that names them, the verdict and why. They are
+    /// left out of the findings and listed in the report as reviewed
+    #[arg(long, value_name = "FILE")]
+    pub reviewed: Option<PathBuf>,
+}
+
+/// `--reviewed FILE`: one `[[finding]]` per decision.
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Decisions {
+    #[serde(default, rename = "finding")]
+    findings: Vec<Decision>,
+}
+
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
+struct Decision {
+    // Which findings: every one of these that is given must match.
+    #[serde(default)]
+    fingerprint: Option<String>,
+    #[serde(default)]
+    layer: Option<String>,
+    /// The rule's short name.
+    #[serde(default)]
+    rule: Option<String>,
+    /// How the finding's place starts: a folder, a file, a package name.
+    #[serde(default)]
+    place: Option<String>,
+    /// `false-positive` (the tool was wrong), `not-applicable` (true, but it cannot be used against
+    /// this product) or `accepted` (true, and the owner has decided to live with it).
+    verdict: String,
+    /// Why, for the reader of the report.
+    note: String,
+}
+
+impl Decision {
+    fn covers(&self, f: &Finding) -> bool {
+        self.fingerprint.as_ref().is_none_or(|x| *x == f.fingerprint)
+            && self.layer.as_ref().is_none_or(|x| x == f.layer)
+            && self.rule.as_ref().is_none_or(|x| x == short(&f.rule))
+            && self.place.as_ref().is_none_or(|x| f.subject.starts_with(x.as_str()))
+    }
+}
+
+/// Takes the reviewed findings out of the report and records each decision in it.
+pub fn review(report: &mut Report, text: &str) -> Result<()> {
+    let decisions: Decisions = toml::from_str(text).map_err(|e| e.message().to_string())?;
+    for d in &decisions.findings {
+        let verdict = match d.verdict.as_str() {
+            "false-positive" => "false positive",
+            "not-applicable" => "does not apply here",
+            "accepted" => "accepted risk",
+            other => return Err(format!("verdict {other:?}: choose false-positive, not-applicable or accepted")),
+        };
+        if d.note.trim().is_empty() {
+            return Err("a decision has no note: say why, for the reader of the report".into());
+        }
+        if d.fingerprint.is_none() && d.layer.is_none() && d.rule.is_none() && d.place.is_none() {
+            return Err(format!("the decision {:?} names no finding: give fingerprint, layer, rule or place", d.note));
+        }
+        let (out, kept): (Vec<Finding>, Vec<Finding>) = report.findings.drain(..).partition(|f| d.covers(f));
+        report.findings = kept;
+        if out.is_empty() {
+            return Err(format!("the decision {:?} matches no finding left in the report", d.note));
+        }
+        let mut rules: Vec<&str> = out.iter().map(|f| short(&f.rule)).collect();
+        rules.dedup();
+        rules.truncate(3);
+        let places: Vec<&str> = out.iter().take(3).map(|f| f.subject.as_str()).collect();
+        let more = if out.len() > 3 { format!(" and {} more", out.len() - 3) } else { String::new() };
+        report.reviewed.push(Reviewed {
+            verdict: verdict.into(),
+            note: d.note.trim().to_string(),
+            count: out.len(),
+            what: format!("{}: {}{more}", rules.join(", "), places.join(", ")),
+        });
+    }
+    Ok(())
 }
 
 pub fn run(a: &Args) -> Result<Report> {
@@ -572,7 +661,12 @@ pub fn run(a: &Args) -> Result<Report> {
         version: Some(a.version.clone()),
         period: None,
     };
-    Ok(merge(reports, engagement, a.target.clone()))
+    let mut report = merge(reports, engagement, a.target.clone());
+    if let Some(path) = &a.reviewed {
+        let text = std::fs::read_to_string(path).map_err(|e| format!("could not read {}: {e}", path.display()))?;
+        review(&mut report, &text).map_err(|e| format!("{}: {e}", path.display()))?;
+    }
+    Ok(report)
 }
 
 /// Several runs as one report: each finding once, and a layer that ran in any of them counts as run.
@@ -673,6 +767,52 @@ mod tests {
         assert_eq!(got[3].status, Some("new"), "one new place makes the issue new");
         assert_eq!(got[4].class.as_deref(), Some("LLM01:2025 Prompt Injection"));
         assert_eq!(got[3].common(|f| f.fix.as_deref()), Some("fix it"));
+    }
+
+    #[test]
+    fn a_reviewed_finding_leaves_the_findings_and_stays_in_the_report_with_its_reason() {
+        let mut r = Report::new("report", "shop".into(), String::new());
+        use Severity::*;
+        r.findings = vec![
+            finding("secrets", "generic-api-key-in-files", "test/a_test.rb:3", High, &[]),
+            finding("secrets", "generic-api-key-in-files", "config/prod.rb:9", High, &[]),
+            finding("deps", "vulnerable-package", "xlsx 0.20.3 (npm)", High, &[]),
+        ];
+        let file = "[[finding]]\nlayer = 'secrets'\nplace = 'test/'\nverdict = 'false-positive'\nnote = 'Made-up tokens in tests'\n\
+                    [[finding]]\nplace = 'xlsx '\nverdict = 'accepted'\nnote = 'Fixed in the build we ship'\n";
+        review(&mut r, file).unwrap();
+        assert_eq!(r.findings.iter().map(|f| f.subject.as_str()).collect::<Vec<_>>(), ["config/prod.rb:9"]);
+        assert_eq!(
+            r.reviewed,
+            [
+                Reviewed {
+                    verdict: "false positive".into(),
+                    note: "Made-up tokens in tests".into(),
+                    count: 1,
+                    what: "generic-api-key-in-files: test/a_test.rb:3".into()
+                },
+                Reviewed {
+                    verdict: "accepted risk".into(),
+                    note: "Fixed in the build we ship".into(),
+                    count: 1,
+                    what: "vulnerable-package: xlsx 0.20.3 (npm)".into()
+                },
+            ]
+        );
+        for (bad, why) in [
+            ("[[finding]]\nplace = 'nowhere'\nverdict = 'accepted'\nnote = 'x'", "matches no finding"),
+            (
+                "[[finding]]\nplace = 'config'\nverdict = 'ignore'\nnote = 'x'",
+                "choose false-positive, not-applicable or accepted",
+            ),
+            ("[[finding]]\nplace = 'config'\nverdict = 'accepted'\nnote = ' '", "has no note"),
+            ("[[finding]]\nverdict = 'accepted'\nnote = 'everything'", "names no finding"),
+            ("[[finding]]\nplace = 'config'\nverdict = 'accepted'", "missing field"),
+        ] {
+            let err = review(&mut r, bad).unwrap_err();
+            assert!(err.contains(why), "{bad:?} gave {err:?}");
+        }
+        assert_eq!(r.findings.len(), 1, "a refused decision removes nothing");
     }
 
     #[test]
